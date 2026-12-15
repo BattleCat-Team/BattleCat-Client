@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="build.rs" />
+    <None Include="capabilities\default.json" />
+    <None Include="Cargo.lock" />
+    <None Include="Cargo.toml" />
+    <None Include="examples\fake_game.rs" />
+    <None Include="src\app.rs" />
+    <None Include="src\backend.rs" />
+    <None Include="src\discord.rs" />
+    <None Include="src\fonts.rs" />
+    <None Include="src\game.rs" />
+    <None Include="src\launch.rs" />
+    <None Include="src\log.rs" />
+    <None Include="src\main.rs" />
+    <None Include="src\play.rs" />
+    <None Include="src\servers.rs" />
+    <None Include="src\sessions.rs" />
+    <None Include="src\settings.rs" />
+    <None Include="src\trust.rs" />
+    <None Include="tauri.conf.json" />
+    <None Include="test\server-certificate.pem" />
+    <None Include="ui\app.js" />
+    <None Include="ui\index.html" />
+    <None Include="ui\style.css" />
+  </ItemGroup>
+</Project>

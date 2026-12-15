@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{C7A2F3E1-9B4D-4E6A-8C1F-2D5E7A9B0C34}</ProjectGuid>
+    <RootNamespace>BattleCatV2</RootNamespace>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <CharacterSet>Unicode</CharacterSet>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Release'">false</UseDebugLibraries>
+    <WholeProgramOptimization Condition="'$(Configuration)'=='Release'">true</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+    <Import Project="..\..\msbuild\Cpp.props" />
+  </ImportGroup>
+  <PropertyGroup>
+    <TargetName>BattleCatV2</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;$(RepositoryRoot)third_party\minhook\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <ObjectFileName>$(IntDir)%(RelativeDir)</ObjectFileName>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <AdditionalDependencies>ws2_32.lib;winhttp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="src\dllmain.cpp" />
+    <ClCompile Include="..\common\game_log.cpp" />
+    <ClCompile Include="src\config\config.cpp" />
+    <ClCompile Include="src\log\logger.cpp" />
+    <ClCompile Include="src\memory\memory.cpp" />
+    <ClCompile Include="src\crc\table.cpp" />
+    <ClCompile Include="src\crc\repatch.cpp" />
+    <ClCompile Include="src\crc\finder.cpp" />
+    <ClCompile Include="src\crc\structural_finder.cpp" />
+    <ClCompile Include="src\crc\memory.cpp" />
+    <ClCompile Include="src\crc\bootstrap.cpp" />
+    <ClCompile Include="src\hook\hook.cpp" />
+    <ClCompile Include="src\hook\protected.cpp" />
+    <ClCompile Include="src\hook\vmp.cpp" />
+    <ClCompile Include="src\net\routing.cpp" />
+    <ClCompile Include="src\game\sites.cpp" />
+    <ClCompile Include="src\game\cert_bypass.cpp" />
+    <ClCompile Include="src\game\collision_patch.cpp" />
+    <ClCompile Include="src\game\server_env.cpp" />
+    <ClCompile Include="src\game\frontend_streaming.cpp" />
+    <ClCompile Include="src\diag\proof_flip.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\common\game_log.h" />
+    <ClInclude Include="src\config\settings.h" />
+    <ClInclude Include="src\config\config.h" />
+    <ClInclude Include="src\str\str.h" />
+    <ClInclude Include="src\log\logger.h" />
+    <ClInclude Include="src\memory\memory.h" />
+    <ClInclude Include="src\memory\native_memory_access.h" />
+    <ClInclude Include="src\crc\profile.h" />
+    <ClInclude Include="src\crc\table.h" />
+    <ClInclude Include="src\crc\repatch.h" />
+    <ClInclude Include="src\crc\finder.h" />
+    <ClInclude Include="src\crc\structural_finder.h" />
+    <ClInclude Include="src\crc\memory.h" />
+    <ClInclude Include="src\crc\bootstrap.h" />
+    <ClInclude Include="src\hook\hook.h" />
+    <ClInclude Include="src\hook\protected.h" />
+    <ClInclude Include="src\hook\vmp.h" />
+    <ClInclude Include="src\net\routing.h" />
+    <ClInclude Include="src\game\sites.h" />
+    <ClInclude Include="src\game\cert_bypass.h" />
+    <ClInclude Include="src\game\collision_patch.h" />
+    <ClInclude Include="src\game\server_env.h" />
+    <ClInclude Include="src\game\frontend_streaming.h" />
+    <ClInclude Include="src\diag\proof_flip.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\sdk\Sdk.vcxproj">
+      <Project>{E6CD8F8E-C735-50E3-A54E-BA51D491CD7A}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\..\third_party\minhook\MinHook.vcxproj">
+      <Project>{99230808-E4B4-4908-A3D0-EF0872364A1F}</Project>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

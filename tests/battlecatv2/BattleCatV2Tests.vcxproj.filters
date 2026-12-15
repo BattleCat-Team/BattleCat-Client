@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="client">
+      <UniqueIdentifier>{A75B772C-2BEF-556E-8752-3EA88DA58A12}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="client\battlecatv2">
+      <UniqueIdentifier>{9187EF73-FD8A-5E90-A408-9C83900BB5CD}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="client\battlecatv2\src">
+      <UniqueIdentifier>{DFFC8523-5989-5DB2-A369-B11BFE89BD0E}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="client\battlecatv2\src\crc">
+      <UniqueIdentifier>{67E38E44-C65D-58A5-8B1E-269AE38D8456}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="client\battlecatv2\src\game">
+      <UniqueIdentifier>{940FA8FE-0331-5A44-ABBD-97F896D1C80E}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="tests">
+      <UniqueIdentifier>{174C1C59-3CDD-50CC-BB2D-BE77A78820B3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="tests\common">
+      <UniqueIdentifier>{BCA3E925-B1B9-555B-B65F-9FE07BC43675}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\..\client\battlecatv2\src\crc\finder.cpp">
+      <Filter>client\battlecatv2\src\crc</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\client\battlecatv2\src\crc\repatch.cpp">
+      <Filter>client\battlecatv2\src\crc</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\client\battlecatv2\src\crc\structural_finder.cpp">
+      <Filter>client\battlecatv2\src\crc</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\client\battlecatv2\src\crc\table.cpp">
+      <Filter>client\battlecatv2\src\crc</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\client\battlecatv2\src\game\frontend_streaming.cpp">
+      <Filter>client\battlecatv2\src\game</Filter>
+    </ClCompile>
+    <ClCompile Include="crc_test.cpp" />
+    <ClCompile Include="frontend_streaming_test.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\common\test.h">
+      <Filter>tests\common</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>

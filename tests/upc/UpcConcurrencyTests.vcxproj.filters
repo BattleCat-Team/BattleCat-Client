@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="client">
+      <UniqueIdentifier>{1F6129B9-3605-5DB4-A8F2-8F026C0E0DFA}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="client\common">
+      <UniqueIdentifier>{8F370205-120F-53B1-9C23-0BB8108CC06C}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="client\upc">
+      <UniqueIdentifier>{370ACF5C-6905-5048-9DB5-FD1102AF1E4C}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="client\upc\src">
+      <UniqueIdentifier>{74582130-C064-5877-A002-BC55EBB74388}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\..\client\common\game_log.cpp">
+      <Filter>client\common</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\client\common\https.cpp">
+      <Filter>client\common</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\client\upc\src\overlay.cpp">
+      <Filter>client\upc\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\client\upc\src\panel.cpp">
+      <Filter>client\upc\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\client\upc\src\runtime.cpp">
+      <Filter>client\upc\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\client\upc\src\session.cpp">
+      <Filter>client\upc\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\client\upc\src\social.cpp">
+      <Filter>client\upc\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\client\upc\src\storage.cpp">
+      <Filter>client\upc\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\client\upc\src\upc_runtime.cpp">
+      <Filter>client\upc\src</Filter>
+    </ClCompile>
+    <ClCompile Include="concurrency_test.cpp" />
+  </ItemGroup>
+</Project>

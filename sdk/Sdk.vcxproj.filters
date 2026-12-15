@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="include">
+      <UniqueIdentifier>{6A31910B-D489-51AF-AA8F-2750E0ACE223}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="include\battlecat">
+      <UniqueIdentifier>{B691ADE9-F7A2-5A71-8734-F015E287D433}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="include\battlecat\native">
+      <UniqueIdentifier>{A1D35671-2269-5423-95EB-79A62F19E202}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src">
+      <UniqueIdentifier>{5DEC9241-7CF9-5F57-9728-67C0ACCB4063}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\generated">
+      <UniqueIdentifier>{5F8FED75-92C5-5344-BBF5-FAFAE5F77C4C}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\native">
+      <UniqueIdentifier>{DB7ACD8C-A637-5CE2-8870-F1BC3747B5E7}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\build.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\native\pattern.cpp">
+      <Filter>src\native</Filter>
+    </ClCompile>
+    <ClCompile Include="src\native\pe_image.cpp">
+      <Filter>src\native</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="include\battlecat\build.h">
+      <Filter>include\battlecat</Filter>
+    </ClInclude>
+    <ClInclude Include="include\battlecat\native\pattern.h">
+      <Filter>include\battlecat\native</Filter>
+    </ClInclude>
+    <ClInclude Include="include\battlecat\native\pe_image.h">
+      <Filter>include\battlecat\native</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="src\generated\builds.inc">
+      <Filter>src\generated</Filter>
+    </None>
+  </ItemGroup>
+</Project>

@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BattleCat</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <svg hidden>
+    <symbol id="gear" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10.13 4.22L10.43 1.52A10.6 10.6 0 0 1 13.57 1.52L13.87 4.22A8 8 0 0 1 16.18 5.18L18.31 3.48A10.6 10.6 0 0 1 20.52 5.69L18.82 7.82A8 8 0 0 1 19.78 10.13L22.48 10.43A10.6 10.6 0 0 1 22.48 13.57L19.78 13.87A8 8 0 0 1 18.82 16.18L20.52 18.31A10.6 10.6 0 0 1 18.31 20.52L16.18 18.82A8 8 0 0 1 13.87 19.78L13.57 22.48A10.6 10.6 0 0 1 10.43 22.48L10.13 19.78A8 8 0 0 1 7.82 18.82L5.69 20.52A10.6 10.6 0 0 1 3.48 18.31L5.18 16.18A8 8 0 0 1 4.22 13.87L1.52 13.57A10.6 10.6 0 0 1 1.52 10.43L4.22 10.13A8 8 0 0 1 5.18 7.82L3.48 5.69A10.6 10.6 0 0 1 5.69 3.48L7.82 5.18A8 8 0 0 1 10.13 4.22ZM8.6 12A3.4 3.4 0 1 0 15.4 12A3.4 3.4 0 1 0 8.6 12Z"/></symbol>
+  </svg>
+
+  <aside class="sidebar">
+    <h3>Servers</h3>
+    <ul id="servers" class="servers" role="listbox" aria-label="Servers"></ul>
+    <div class="sidebar-actions">
+      <button id="add" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>
+        Add server
+      </button>
+      <button id="settings" class="icon" type="button" title="Settings" aria-label="Settings">
+        <svg aria-hidden="true"><use href="#gear"/></svg>
+      </button>
+    </div>
+  </aside>
+
+  <main class="content">
+    <section id="view" class="view" aria-live="polite"></section>
+    <footer class="bar">
+      <p id="notice" role="status"></p>
+      <span id="running" class="running" hidden></span>
+      <button id="social" type="button" disabled>Social</button>
+      <button id="play" class="play" type="button" data-state="ready" disabled>
+        <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg>
+        <span class="spinner" aria-hidden="true"></span>
+        <span class="pulse" aria-hidden="true"></span>
+        <span id="play-label">Play</span>
+      </button>
+    </footer>
+  </main>
+
+  <dialog id="social-dialog">
+    <form method="dialog" class="dialog-head">
+      <h2>Social</h2>
+      <button class="icon" aria-label="Close">&times;</button>
+    </form>
+    <form id="social-search" class="stack">
+      <label for="social-name">Find players by name</label>
+      <div class="inline">
+        <input id="social-name" name="query" required maxlength="64" autocomplete="off" spellcheck="false">
+        <button type="submit">Search</button>
+      </div>
+    </form>
+    <ul id="social-results" class="social-list" aria-label="Search results" hidden></ul>
+    <div id="social-state" class="stack"></div>
+    <p id="social-notice" class="notice" role="status"></p>
+  </dialog>
+
+  <dialog id="add-dialog">
+    <form method="dialog" class="dialog-head">
+      <h2>Add server</h2>
+      <button class="icon" aria-label="Close">&times;</button>
+    </form>
+    <form id="check" class="stack">
+      <label for="address">Address</label>
+      <div class="inline">
+        <input id="address" name="address" required autofocus placeholder="203.0.113.5 or play.example.com" autocomplete="off" spellcheck="false">
+        <button type="submit">Check</button>
+      </div>
+    </form>
+    <form id="confirm" class="stack" hidden>
+      <div class="card">
+        <span class="dot" data-field="state"></span>
+        <div>
+          <strong data-field="name"></strong>
+          <span class="muted" data-field="summary"></span>
+        </div>
+      </div>
+      <label>Name in your list<input name="name" required maxlength="40" autocomplete="off"></label>
+      <div class="actions"><button type="submit" class="primary">Add server</button></div>
+    </form>
+    <p id="add-notice" class="notice" role="status"></p>
+  </dialog>
+
+  <dialog id="server-dialog">
+    <form method="dialog" class="dialog-head">
+      <h2>Server settings</h2>
+      <button class="icon" aria-label="Close">&times;</button>
+    </form>
+    <form id="rename" class="stack">
+      <label>Name<input name="name" required maxlength="40" autocomplete="off" autofocus></label>
+      <div class="actions">
+        <button type="button" id="remove" class="danger">Remove server</button>
+        <button type="submit">Save</button>
+      </div>
+    </form>
+    <form id="change-password" class="stack" hidden>
+      <h3>Password</h3>
+      <div class="row">
+        <label>Current password<input name="current" type="password" required autocomplete="current-password"></label>
+        <label>New password<input name="new" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
+      </div>
+      <div class="actions"><button type="submit">Change password</button></div>
+    </form>
+    <p id="server-notice" class="notice" role="status"></p>
+  </dialog>
+
+  <dialog id="settings-dialog">
+    <form method="dialog" class="dialog-head">
+      <h2>Settings</h2>
+      <button class="icon" aria-label="Close">&times;</button>
+    </form>
+    <label class="switch">
+      <span class="switch-text">
+        <span>Multiple game instances</span>
+        <span class="muted">Start the game again while it is running, for example to play two profiles on one PC.</span>
+      </span>
+      <input id="multiple" type="checkbox" role="switch">
+    </label>
+    <p id="settings-notice" class="notice" role="status"></p>
+    <p class="version">BattleCat Launcher <span id="version"></span></p>
+  </dialog>
+
+  <template id="server-head">
+    <header class="server-head">
+      <div>
+        <h1 data-field="name"></h1>
+        <p class="muted" data-field="address"></p>
+      </div>
+      <button class="icon" type="button" data-action="settings" title="Server settings" aria-label="Server settings">
+        <svg aria-hidden="true"><use href="#gear"/></svg>
+      </button>
+    </header>
+  </template>
+
+  <template id="checking-view">
+    <p class="muted">Connecting…</p>
+  </template>
+
+  <template id="offline-view">
+    <p data-field="error"></p>
+    <div class="actions">
+      <button type="button" data-action="retry">Try again</button>
+      <button type="button" data-action="trust" hidden>Trust this server again</button>
+    </div>
+  </template>
+
+  <template id="open-view">
+    <form class="stack narrow" data-form="player">
+      <label>Player name<input name="name" required maxlength="64" autocomplete="nickname" spellcheck="false"></label>
+    </form>
+  </template>
+
+  <template id="account-view">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" data-tab="sign-in" aria-selected="true">Sign in</button>
+      <button type="button" role="tab" data-tab="register" aria-selected="false">Create account</button>
+    </div>
+    <form class="stack narrow" data-form="account">
+      <label>Username<input name="username" required minlength="3" maxlength="24" autocomplete="username" spellcheck="false"></label>
+      <label>Password<input name="password" type="password" required maxlength="128" autocomplete="current-password"></label>
+      <label data-only="register" hidden>Repeat password<input name="repeat" type="password" maxlength="128" autocomplete="new-password"></label>
+      <p class="muted" data-only="register" hidden>Use at least 8 characters.</p>
+      <div class="actions"><button type="submit" data-field="submit">Sign in</button></div>
+    </form>
+  </template>
+
+  <template id="discord-view">
+    <div class="stack narrow">
+      <p class="muted">Sign in with Discord to get access to this server.</p>
+      <div class="actions">
+        <button type="button" class="discord" data-action="discord-sign-in">Sign in with Discord</button>
+      </div>
+    </div>
+  </template>
+
+  <template id="signed-in-view">
+    <p>Signed in as <strong data-field="user"></strong></p>
+    <div class="actions signed-in-actions">
+      <button type="button" class="small" data-action="edit-username" hidden>Change username</button>
+      <button type="button" class="link" data-action="sign-out">Sign out</button>
+    </div>
+    <form class="stack narrow username-form" data-form="username" hidden>
+      <label>New BattleCat username
+        <input name="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,23}" autocomplete="off" spellcheck="false">
+      </label>
+      <p class="muted">3–24 letters, numbers, dots, hyphens or underscores.</p>
+      <div class="actions">
+        <button type="submit" class="primary small">Save</button>
+        <button type="button" class="small" data-action="cancel-username">Cancel</button>
+      </div>
+    </form>
+  </template>
+</body>
+</html>

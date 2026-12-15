@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="client">
+      <UniqueIdentifier>{84549341-F69B-55FA-AA3E-CB25F4DE8653}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="client\common">
+      <UniqueIdentifier>{199836A9-C84E-5592-8717-AED0D79C61F9}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src">
+      <UniqueIdentifier>{6DF37BF8-B036-544C-9D4C-6637DF46C216}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\config">
+      <UniqueIdentifier>{D1F142BF-731C-5552-8139-1F2D84DC24D5}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\crc">
+      <UniqueIdentifier>{B2773D60-E7FB-5E2C-87A9-79A9E35770E5}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\diag">
+      <UniqueIdentifier>{17B27CD3-1F29-5AF4-BEB3-FE6A4704D7B2}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\game">
+      <UniqueIdentifier>{FE8D2E2D-FA17-5E11-94DC-E2BEF5E27EBC}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\hook">
+      <UniqueIdentifier>{FBB9CC7A-DD68-541B-926A-F0786C4D261F}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\log">
+      <UniqueIdentifier>{B9D4836A-B255-568D-8CDA-5BD0328B87FE}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\memory">
+      <UniqueIdentifier>{712740AF-7CB5-58F3-88D7-86D4A1928DD9}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\net">
+      <UniqueIdentifier>{10B834D6-11C1-5823-8747-2646609280A6}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\str">
+      <UniqueIdentifier>{D4BE3DA7-B69A-5867-9B3E-8F5BB3A9E4FF}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\common\game_log.cpp">
+      <Filter>client\common</Filter>
+    </ClCompile>
+    <ClCompile Include="src\config\config.cpp">
+      <Filter>src\config</Filter>
+    </ClCompile>
+    <ClCompile Include="src\crc\bootstrap.cpp">
+      <Filter>src\crc</Filter>
+    </ClCompile>
+    <ClCompile Include="src\crc\finder.cpp">
+      <Filter>src\crc</Filter>
+    </ClCompile>
+    <ClCompile Include="src\crc\memory.cpp">
+      <Filter>src\crc</Filter>
+    </ClCompile>
+    <ClCompile Include="src\crc\repatch.cpp">
+      <Filter>src\crc</Filter>
+    </ClCompile>
+    <ClCompile Include="src\crc\structural_finder.cpp">
+      <Filter>src\crc</Filter>
+    </ClCompile>
+    <ClCompile Include="src\crc\table.cpp">
+      <Filter>src\crc</Filter>
+    </ClCompile>
+    <ClCompile Include="src\diag\proof_flip.cpp">
+      <Filter>src\diag</Filter>
+    </ClCompile>
+    <ClCompile Include="src\dllmain.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\game\cert_bypass.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\game\collision_patch.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\game\frontend_streaming.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\game\server_env.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\game\sites.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\hook\hook.cpp">
+      <Filter>src\hook</Filter>
+    </ClCompile>
+    <ClCompile Include="src\hook\protected.cpp">
+      <Filter>src\hook</Filter>
+    </ClCompile>
+    <ClCompile Include="src\hook\vmp.cpp">
+      <Filter>src\hook</Filter>
+    </ClCompile>
+    <ClCompile Include="src\log\logger.cpp">
+      <Filter>src\log</Filter>
+    </ClCompile>
+    <ClCompile Include="src\memory\memory.cpp">
+      <Filter>src\memory</Filter>
+    </ClCompile>
+    <ClCompile Include="src\net\routing.cpp">
+      <Filter>src\net</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\common\game_log.h">
+      <Filter>client\common</Filter>
+    </ClInclude>
+    <ClInclude Include="src\config\config.h">
+      <Filter>src\config</Filter>
+    </ClInclude>
+    <ClInclude Include="src\config\settings.h">
+      <Filter>src\config</Filter>
+    </ClInclude>
+    <ClInclude Include="src\crc\bootstrap.h">
+      <Filter>src\crc</Filter>
+    </ClInclude>
+    <ClInclude Include="src\crc\finder.h">
+      <Filter>src\crc</Filter>
+    </ClInclude>
+    <ClInclude Include="src\crc\memory.h">
+      <Filter>src\crc</Filter>
+    </ClInclude>
+    <ClInclude Include="src\crc\profile.h">
+      <Filter>src\crc</Filter>
+    </ClInclude>
+    <ClInclude Include="src\crc\repatch.h">
+      <Filter>src\crc</Filter>
+    </ClInclude>
+    <ClInclude Include="src\crc\structural_finder.h">
+      <Filter>src\crc</Filter>
+    </ClInclude>
+    <ClInclude Include="src\crc\table.h">
+      <Filter>src\crc</Filter>
+    </ClInclude>
+    <ClInclude Include="src\diag\proof_flip.h">
+      <Filter>src\diag</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\cert_bypass.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\collision_patch.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\frontend_streaming.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\server_env.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\sites.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\hook\hook.h">
+      <Filter>src\hook</Filter>
+    </ClInclude>
+    <ClInclude Include="src\hook\protected.h">
+      <Filter>src\hook</Filter>
+    </ClInclude>
+    <ClInclude Include="src\hook\vmp.h">
+      <Filter>src\hook</Filter>
+    </ClInclude>
+    <ClInclude Include="src\log\logger.h">
+      <Filter>src\log</Filter>
+    </ClInclude>
+    <ClInclude Include="src\memory\memory.h">
+      <Filter>src\memory</Filter>
+    </ClInclude>
+    <ClInclude Include="src\memory\native_memory_access.h">
+      <Filter>src\memory</Filter>
+    </ClInclude>
+    <ClInclude Include="src\net\routing.h">
+      <Filter>src\net</Filter>
+    </ClInclude>
+    <ClInclude Include="src\str\str.h">
+      <Filter>src\str</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>

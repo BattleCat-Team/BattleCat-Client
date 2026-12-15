@@ -1,0 +1,19 @@
+BattleCat client third-party notices
+
+The BattleCat client is built with the following third-party software. Their
+license texts and copyright notices are kept unchanged.
+
+MinHook 1.3.4
+  Copyright (C) 2009-2017 Tsuda Kageyu
+  https://github.com/TsudaKageyu/minhook
+  Commit c3fcafdc10146beb5919319d0683e44e3c30d537
+  License: BSD 2-Clause, see third_party/minhook/LICENSE.txt
+
+Tauri
+  Used by the launcher.
+  License: MIT or Apache-2.0
+
+All other Rust crates and their exact versions are listed in
+client/launcher/Cargo.lock.
+
+BattleCat's own code has no license yet.

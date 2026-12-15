@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="client">
+      <UniqueIdentifier>{631BDB0B-EAED-5312-ABB8-AAB9639DBFC7}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="client\common">
+      <UniqueIdentifier>{4D9C83C7-C9FA-54BF-B10E-4B00BBE71EF5}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src">
+      <UniqueIdentifier>{ECB63F4D-F4A8-5F7D-A159-C275CB1518D2}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\common\game_log.cpp">
+      <Filter>client\common</Filter>
+    </ClCompile>
+    <ClCompile Include="..\common\https.cpp">
+      <Filter>client\common</Filter>
+    </ClCompile>
+    <ClCompile Include="src\overlay.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\panel.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\runtime.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\session.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\social.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\storage.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\upc_runtime.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\common\game_log.h">
+      <Filter>client\common</Filter>
+    </ClInclude>
+    <ClInclude Include="..\common\https.h">
+      <Filter>client\common</Filter>
+    </ClInclude>
+    <ClInclude Include="src\panel.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\runtime.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\social.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\upc.h">
+      <Filter>src</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>
