@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <optional>
 #include <span>
-
 #include "crc/profile.h"
 #include "crc/repatch.h"
 

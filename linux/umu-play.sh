@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Start a game instance on Linux through umu/Proton.
-#
-# The Windows launcher and game run inside a Proton prefix; the launcher's own
-# suspended-start + DLL injection stays untouched. Two Wine gaps are covered in
-# first-time prefix setup: there is no System32 curl.exe (the UPC loader spawns it
-# for backend HTTPS; linux/curl-shim replaces it) and Wine's Windows.Data.Json is
-# stubbed (linux/battlecat-json implements it and is registered for the Json classes).
-#
 # Usage: umu-play.sh --name NAME [--game-dir DIR] [--server URL] [--proton PATH]
 #                     [--prefix DIR] [--shared-prefix] [--wait]
 # Each name gets its own prefix by default, so several instances can run at once:
@@ -45,7 +37,6 @@ if [[ -z "$PREFIX" ]]; then
 fi
 GAMEID="${GAMEID:-umu-battlecat$([[ "$SHARED" == 1 ]] || printf -- '-%s' "$slug")}"
 
-# Proton: an installed GE-Proton if there is one, otherwise let umu fetch UMU-Proton.
 if [[ -z "$PROTON" ]]; then
   for dir in "$HOME/.local/share/Steam/compatibilitytools.d"/GE-Proton*/; do
     [[ -x "$dir/proton" ]] && PROTON="$(basename "$dir")"
@@ -55,7 +46,6 @@ export GAMEID WINEPREFIX="$PREFIX"
 [[ -n "$PROTON" ]] && export PROTONPATH="$PROTON"
 [[ "$SHARED" == 1 ]] && export PROTON_VERB=run
 
-# --- first-time prefix setup -------------------------------------------------
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HELPERS="${BATTLECAT_LINUX_HELPERS:-$ROOT/build/linux}"
 ensure_helpers() {
@@ -93,9 +83,6 @@ if [[ "$changed" == 1 ]] || ! grep -q "battlecat-json" "$PREFIX/system.reg"; the
   done
 fi
 
-# Seed the launcher settings (once, or when the requested server is not in the list).
-# Proton's profile user is steamuser; SYSTEM32 is drive_c/windows/system32, so the
-# profile root is two levels up from there (drive_c/users/<user>).
 PROFILE="$PREFIX/drive_c/users/steamuser"
 if [[ ! -d "$PROFILE" ]]; then
   for dir in "$PREFIX"/drive_c/users/*/; do
@@ -129,7 +116,6 @@ open(path, "w").write(json.dumps(settings, indent=2) + "\n")
 PYEOF
 fi
 
-# --- launch -------------------------------------------------------------------
 mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/battlecat"
 PID_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/battlecat/$slug.pid"
 LOG_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/battlecat/$slug.umu.log"

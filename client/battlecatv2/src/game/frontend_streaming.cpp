@@ -1,7 +1,5 @@
 #include "game/frontend_streaming.h"
-
 #include <Windows.h>
-
 #include <algorithm>
 #include <bit>
 #include <cstring>
@@ -45,7 +43,6 @@ const battlecat::ClientBuild* ResolveGuarded(uintptr_t base) {
 DWORD WINAPI Run(LPVOID parameter) {
     const uintptr_t base = reinterpret_cast<uintptr_t>(parameter);
     const battlecat::ClientBuild* build = nullptr;
-    // The image unpacks after injection; the native layout becomes visible within seconds.
     for (int attempt = 0; attempt < 120 && !build; ++attempt) {
         build = ResolveGuarded(base);
         if (!build) Sleep(1000);
@@ -61,8 +58,7 @@ DWORD WINAPI Run(LPVOID parameter) {
 }  // namespace
 
 bool Superseded(const Snapshot& snapshot, const battlecat::WorldStreamingLayout& layout) {
-    return snapshot.worldLoaded && (snapshot.managerFlags & layout.loadingMask) != 0 &&
-           (snapshot.managerFlags & layout.completeMask) == 0 && !snapshot.onFrontendMap;
+    return snapshot.worldLoaded && (snapshot.managerFlags & layout.loadingMask) != 0 && (snapshot.managerFlags & layout.completeMask) == 0 && !snapshot.onFrontendMap;
 }
 
 uint64_t DecodeContext(std::span<const uint8_t, 64> descriptor, const battlecat::NativeContextEncoding& encoding) {
@@ -91,7 +87,7 @@ const battlecat::ClientBuild* ResolveBuild(uintptr_t base, size_t imageSize) {
             layout.streaming->frontendMap > imageSize - 16) {
             continue;
         }
-        // movzx eax,dl; inc eax; mov [rcx+loadRequested],eax; ret: the build's load-request setter.
+        // movzx eax,dl; inc eax; mov [rcx+loadRequested],eax; ret: the build's load-request setter
         uint8_t setter[]{0x0f, 0xb6, 0xc2, 0xff, 0xc0, 0x89, 0x81, 0, 0, 0, 0, 0xc3};
         std::memcpy(setter + 7, &layout.loadRequested, 4);
         if (std::memcmp(reinterpret_cast<const void*>(base + layout.requestLoad), setter, sizeof(setter)) != 0) continue;
@@ -132,19 +128,16 @@ bool Watcher::PollUnguarded() {
     Snapshot snapshot;
     const uintptr_t outer = Read<uintptr_t>(root + 32);
     const uintptr_t monitor = Read<uintptr_t>(root + 48);
-    snapshot.worldLoaded = outer && monitor && Read<uint32_t>(monitor) == 15 &&
-                           std::memcmp(reinterpret_cast<const void*>(outer + 120), "BC_InGameStage", sizeof("BC_InGameStage")) == 0;
+    snapshot.worldLoaded = outer && monitor && Read<uint32_t>(monitor) == 15 && std::memcmp(reinterpret_cast<const void*>(outer + 120), "BC_InGameStage", sizeof("BC_InGameStage")) == 0;
     snapshot.managerFlags = Read<uint8_t>(manager + layout.flags);
     const uintptr_t world = Read<uintptr_t>(streamer + layout.streamerWorld);
-    snapshot.onFrontendMap = !world || std::memcmp(reinterpret_cast<const void*>(world + layout.worldMap),
-                                                   reinterpret_cast<const void*>(base_ + layout.frontendMap), 16) == 0;
+    snapshot.onFrontendMap = !world || std::memcmp(reinterpret_cast<const void*>(world + layout.worldMap), reinterpret_cast<const void*>(base_ + layout.frontendMap), 16) == 0;
     if (!Superseded(snapshot, layout)) {
         supersededPolls_ = 0;
         return false;
     }
     if (++supersededPolls_ < kSupersededPolls) return false;
     supersededPolls_ = 0;
-    // What the native completion (1640e80 → 18a93b0) leaves behind: manager complete, streamer idle at 100%.
     Write<uint8_t>(manager + layout.flags, static_cast<uint8_t>((snapshot.managerFlags & ~layout.loadingMask) | layout.completeMask));
     Write<uint8_t>(streamer + layout.streamerLoading, 0);
     Write<uint8_t>(streamer + layout.streamerEnded, 1);

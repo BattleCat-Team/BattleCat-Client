@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Linux build of the client side: the Windows helpers a Proton prefix needs (curl.exe
-# shim, Windows.Data.Json replacement, battlecat-inject.exe; built with MinGW-w64) and
-# the Linux launcher. The Windows client files (BattleCat.dll, the UPC runtime) are built
-# on Windows and copied into the game folder; they run under Proton via umu.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 

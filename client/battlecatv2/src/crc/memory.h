@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <windows.h>
-
 #include "crc/repatch.h"
 
 namespace bc::Crc {

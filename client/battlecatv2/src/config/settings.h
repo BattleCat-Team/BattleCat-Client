@@ -11,8 +11,8 @@ inline constexpr bool kFileLog = true;
 inline constexpr Log::Level kLogLevel = Log::Level::Info;
 inline constexpr bool kResolveCrc = true;
 inline constexpr bool kDisableVmpVirtualProtect = true;
-inline constexpr bool kDiagProofFlip = false;
-inline constexpr uint32_t kDiagProofFlipRva = 0x3544b28;
+inline constexpr bool kDiagProofFlip = false; // only for testing purposes
+inline constexpr uint32_t kDiagProofFlipRva = 0x3544b28; // works only in season 3 (main_1963) i think
 inline constexpr bool kSetServerEnv = true;
 inline constexpr bool kFinishSupersededFrontendStreaming = true;
 

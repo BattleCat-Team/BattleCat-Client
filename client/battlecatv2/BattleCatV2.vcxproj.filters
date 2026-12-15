@@ -69,6 +69,12 @@
     <ClCompile Include="src\dllmain.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\game\build_check.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\game\build_check_start.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
     <ClCompile Include="src\game\cert_bypass.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
@@ -136,6 +142,9 @@
     </ClInclude>
     <ClInclude Include="src\diag\proof_flip.h">
       <Filter>src\diag</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\build_check.h">
+      <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\cert_bypass.h">
       <Filter>src\game</Filter>

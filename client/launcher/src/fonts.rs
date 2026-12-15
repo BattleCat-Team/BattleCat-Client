@@ -1,5 +1,3 @@
-//! The in-game overlay uses the game's own menu fonts, read once from the player's game packages
-//! (Season 3 SDF, version 38) into the launcher's cache. BattleCat ships no font files.
 use std::{
     collections::HashMap,
     fs,
@@ -10,7 +8,6 @@ use std::{
 use aes::cipher::{BlockEncrypt, KeyInit};
 use anyhow::{bail, ensure, Context};
 
-/// Asset paths of the overlay's fonts; each is cached under its file name.
 const FONTS: [&str; 3] = [
     "battlecat/baked/fonts/ccelephantmen-italic.otf",
     "battlecat/baked/fonts/universltpro-regular.otf",
@@ -23,7 +20,6 @@ const MAX_TREE: usize = 256 << 20;
 const KEY: [u8; 24] = *b"BTCa31qWpMIL+v/V1exHTTh5";
 const IV: [u8; 16] = *b"+1Icj09/dt+bTca4";
 
-/// The cache folder holding every overlay font, filled from the game's packages when needed.
 pub fn prepare(game: &Path, cache: &Path) -> anyhow::Result<PathBuf> {
     let missing: Vec<&str> = FONTS.into_iter().filter(|path| !cache.join(file_name(path)).is_file()).collect();
     if missing.is_empty() {
@@ -104,7 +100,6 @@ impl Archive {
         Ok(Self { directory, name, tree: inflate(&compressed, tree_length)?, slots })
     }
 
-    /// Walks the name tree once and returns the chunks of each wanted asset.
     fn find(&self, wanted: &[&str]) -> anyhow::Result<HashMap<String, Vec<Chunk>>> {
         let tree = &self.tree;
         let number = |position: &mut usize, width: usize| -> anyhow::Result<u64> {

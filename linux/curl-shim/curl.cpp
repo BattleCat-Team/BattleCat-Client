@@ -1,15 +1,3 @@
-// A minimal curl.exe for Wine/Proton prefixes, which contain no System32 curl.exe.
-// BattleCat's UPC loader spawns curl.exe for its backend HTTPS requests on Windows 10+
-// (client/common/https.cpp); under Proton that spawn fails and the game cannot init its
-// Ubisoft Connect session. The play scripts install this shim as curl.exe in the prefix.
-//
-// Only the --config interface that helper uses is implemented: silent, http1.1, noproxy,
-// proto, connect-timeout, max-time, url, write-out (\n escapes and %{http_code}), insecure,
-// pinnedpubkey (sha256//<base64> of the server's DER public key), header, data. Requests go
-// through WinHTTP with no proxy and no redirect following, like curl without -L. When a pin
-// is given the certificate chain is not checked (as with curl -k) but the pin is: a first
-// request without headers or body establishes TLS and the presented key is verified before
-// the real request, with its Authorization header, is sent.
 #include <windows.h>
 #include <winhttp.h>
 #include <bcrypt.h>
@@ -45,7 +33,6 @@ std::string base64(const unsigned char* data, DWORD length) {
     return out;
 }
 
-// The SHA-256 (base64) of the certificate's DER SubjectPublicKeyInfo, as curl's pinnedpubkey expects.
 bool server_key_matches(HINTERNET request, const std::string& pin) {
     PCCERT_CONTEXT certificate = nullptr;
     DWORD size = sizeof(certificate);
@@ -78,7 +65,6 @@ bool server_key_matches(HINTERNET request, const std::string& pin) {
     return ok && base64(digest, sizeof(digest)) == pin;
 }
 
-// A curl config string value: quoted with backslash escapes, or bare to the end of the line.
 std::string unquote(const std::string& text) {
     const size_t first = text.find_first_not_of(" \t");
     if (first == std::string::npos) return {};
@@ -116,7 +102,6 @@ struct Request {
     bool post = false;
     bool insecure = false;
 
-    // One request on the connection; with headers and data empty it only establishes TLS.
     HINTERNET open(const std::vector<std::string>& headers, const std::string& data) const {
         HINTERNET request = WinHttpOpenRequest(connect, post ? L"POST" : L"GET", path.c_str(), nullptr,
             WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);

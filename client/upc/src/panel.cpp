@@ -19,7 +19,6 @@ constexpr float ListTop = 250, ListBottom = 930, HeaderHeight = 68, PlayerHeight
 constexpr UINT32 Background = 0x0e0e0e, White = 0xffffff, Muted = 0x9b9b9b, Line = 0x2e2e2e,
     Field = 0x1e1e1e, Blue = 0x006ef5, Ring = 0x5b93e0, Green = 0x2fa56a, Grey = 0x6b6b6b, Raised = 0x252525;
 
-// On-screen keyboard for controllers; the last row holds the three commands.
 const std::vector<std::wstring> Keys[]{
     {L"1", L"2", L"3", L"4", L"5", L"6", L"7", L"8", L"9", L"0"},
     {L"q", L"w", L"e", L"r", L"t", L"y", L"u", L"i", L"o", L"p"},
@@ -31,17 +30,14 @@ const std::vector<std::wstring> Keys[]{
 struct Action { std::wstring label, operation, id; };
 struct Entry {
     enum class Kind { Search, Header, Player, Link, Note } kind;
-    /// Stays the same across refreshes so focus does not jump.
     std::wstring key, title, status;
     bool online = false;
     std::optional<Action> primary;
     std::vector<Action> more;
     int count = 0;
 };
-/// What a background request brought back.
 struct Reply { std::optional<JsonObject> snapshot, search; std::wstring message; bool loaded = false; };
 struct Inbox { std::mutex mutex; std::vector<Reply> replies; };
-/// Something the pointer can hit, recorded while drawing.
 struct Target { D2D1_RECT_F area; std::wstring key; int column; };
 
 std::wstring text(const JsonObject& object, const wchar_t* key) {
@@ -56,7 +52,6 @@ void load(Session& session, Reply& reply) {
     else reply.message = L"Friends are unavailable (HTTP " + std::to_wstring(response.status) + L").";
 }
 
-/// The game's menu faces from the launcher's cache (`BATTLECAT_FONTS`), or Segoe UI without them.
 struct Fonts {
     winrt::com_ptr<IDWriteFontCollection> collection;
     std::wstring headline = L"Segoe UI", text = L"Segoe UI";
@@ -84,7 +79,6 @@ Fonts load_fonts(IDWriteFactory& writer, const std::wstring& folder) {
     collection->FindFamilyName(L"CCElephantmen", &headline, &has_headline);
     collection->FindFamilyName(L"Univers LT Pro", &text, &has_text);
     if (!has_headline || !has_text) return fonts;
-    // The headline face is slanted by design; asking for italic on top of it would add a synthetic oblique.
     winrt::com_ptr<IDWriteFontFamily> family;
     winrt::com_ptr<IDWriteFont> face;
     winrt::check_hresult(collection->GetFontFamily(headline, family.put()));
@@ -100,7 +94,6 @@ bool inside(const D2D1_RECT_F& area, float x, float y) {
     return x >= area.left && x < area.right && y >= area.top && y < area.bottom;
 }
 
-/// Blends two packed 0xRRGGBB colours; `t` runs from the first to the second.
 UINT32 mix(UINT32 a, UINT32 b, float t) {
     t = std::clamp(t, 0.0f, 1.0f);
     auto channel = [&](int shift) {
@@ -110,14 +103,12 @@ UINT32 mix(UINT32 a, UINT32 b, float t) {
     return (channel(16) << 16) | (channel(8) << 8) | channel(0);
 }
 
-/// The brand colour behind a community link's tile.
 UINT32 brand(const std::wstring& name) {
     if (name == L"Discord") return 0x5865f2;
     if (name == L"GitHub") return 0x2f363d;
     return 0x333333;
 }
 
-// Drawing helpers around one solid brush.
 struct Canvas {
     ID2D1RenderTarget& target;
     IDWriteFactory& writer;
@@ -163,12 +154,10 @@ struct Canvas {
         layout(value, size, weight, 2000)->GetMetrics(&metrics);
         return metrics.widthIncludingTrailingWhitespace;
     }
-    /// Left-aligned text centred vertically on `y`.
     void write(const std::wstring& value, float x, float y, float size, UINT32 shade,
                DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL) {
         target.DrawTextLayout({x, y - size * 0.68f}, layout(value, size, weight, 900).get(), color(shade));
     }
-    /// The panel title in the game's headline face.
     void headline(const std::wstring& value, float x, float y, float size) {
         target.DrawTextLayout({x, y - size * 0.68f}, layout(value, size, DWRITE_FONT_WEIGHT_NORMAL, 900, true).get(), color(White));
     }
@@ -176,8 +165,6 @@ struct Canvas {
                  DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_SEMI_BOLD) {
         write(value, x - measure(value, size, weight) / 2, y, size, shade, weight);
     }
-    /// Text centred on both axes inside `area`. Vertical centring is on the cap height (baseline minus
-    /// ~0.36em), not the line box, so capitals and mixed text sit optically centred rather than high.
     void boxed(const std::wstring& value, D2D1_RECT_F area, float size, UINT32 shade,
                DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_SEMI_BOLD) {
         auto text = layout(value, size, weight, area.right - area.left);
@@ -188,7 +175,6 @@ struct Canvas {
         const float top = (area.top + area.bottom) / 2 - line.baseline + size * 0.36f;
         target.DrawTextLayout({area.left, top}, text.get(), color(shade));
     }
-    /// A label pinned to the left of `x` but centred vertically in `[top, bottom]`.
     void label(const std::wstring& value, float x, float top, float bottom, float size, UINT32 shade,
                DWRITE_FONT_WEIGHT weight) {
         boxed(value, {x, top, x + measure(value, size, weight) + 2, bottom}, size, shade, weight);
@@ -206,7 +192,6 @@ struct Canvas {
         line(x - 11, y - tip, x, y + tip, White, 2.8f);
         line(x, y + tip, x + 11, y - tip, White, 2.8f);
     }
-    /// A small gamepad silhouette; `hole` is the colour behind it.
     void gamepad(float x, float y, float s, UINT32 shade, UINT32 hole) {
         fill({x - 10 * s, y - 6 * s, x + 10 * s, y + 4 * s}, shade, 5 * s);
         circle(x - 7 * s, y + 3 * s, 4 * s, shade);
@@ -219,7 +204,6 @@ struct Canvas {
         ring(x, y, 8, White, 2);
         ring(x + 1, y + 1, 3.5f, White, 1.8f);
     }
-    /// A small "opens outside" arrow pointing up and to the right.
     void outward(float x, float y, UINT32 shade) {
         line(x - 6, y + 6, x + 6, y - 6, shade, 2.4f);
         line(x - 1, y - 6, x + 6, y - 6, shade, 2.4f);
@@ -244,7 +228,6 @@ struct Canvas {
     }
 };
 
-/// Draws one footer prompt ending at `right` and returns where the next one ends.
 float prompt(Canvas& canvas, float right, Device device, Button button, const std::wstring& label) {
     constexpr float y = 970, size = 24;
     const float words = canvas.measure(label, size, DWRITE_FONT_WEIGHT_NORMAL);
@@ -291,7 +274,6 @@ struct Panel::State {
     std::vector<Target> targets;
     std::wstring focus = L"search";
     int column = 0;
-    // An open options menu belongs to the entry named here.
     std::wstring menu;
     int menu_item = 0;
     bool keyboard = false, capitals = false;
@@ -300,21 +282,17 @@ struct Panel::State {
     bool follow_focus = false, closed = false, changed = true, loading = false;
     Device device = Device::Keyboard;
     Clock::time_point refreshed{};
-    // Soft motion: the panel eases in when opened, and the list glides when it scrolls.
     Clock::time_point drawn{};
-    float opened = 0;            // 0 just opened, 1 fully in
-    float shown_offset = 0;      // the scroll position actually drawn, chasing `offset`
+    float opened = 0;
+    float shown_offset = 0;
     bool offset_ready = false, animating = false;
 
-    // Interaction feedback: each control eases a highlight in while hovered or focused,
-    // and a short press flash plays on the control that was just activated.
-    float frame_dt = 0;          // seconds since the last frame, set at the top of draw()
-    bool motion = false;         // a highlight is still easing, so keep drawing
-    std::map<std::wstring, float> glow;  // control id -> 0..1 highlight strength
+    float frame_dt = 0;
+    bool motion = false;
+    std::map<std::wstring, float> glow;
     std::wstring flash_id;
     Clock::time_point flash_at{};
 
-    /// Eases the highlight for `id` toward lit/unlit and reports its current strength.
     float lift(const std::wstring& id, bool lit) {
         float& value = glow[id];
         const float goal = lit ? 1.0f : 0.0f;
@@ -323,7 +301,6 @@ struct Panel::State {
         else motion = true;
         return value;
     }
-    /// How strongly the just-pressed control should pulse right now (0 when none).
     float flash(const std::wstring& id) {
         if (id.empty() || id != flash_id) return 0;
         const float strength = 1 - std::chrono::duration<float>(Clock::now() - flash_at).count() / 0.16f;
@@ -355,7 +332,6 @@ struct Panel::State {
 
     void perform(const Action& action) {
         if (action.operation == L"refresh") { refresh(); return; }
-        // Links were checked to be HTTPS addresses when the session started.
         if (action.operation == L"link") {
             ShellExecuteW(nullptr, L"open", action.id.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
             return;
@@ -392,7 +368,6 @@ struct Panel::State {
         });
     }
 
-    /// Lays out the list: things waiting for an answer come before the friends list.
     void build() {
         const auto self = std::wstring(winrt::to_hstring(session->user));
         entries = {{Entry::Kind::Search, L"search"}};
@@ -519,7 +494,6 @@ struct Panel::State {
         return list;
     }
 
-    /// Column 0 is the row or its blue button; column 1 is the options dots.
     static int columns(const Entry& item) {
         if (item.kind == Entry::Kind::Search) return 2;
         return item.kind == Entry::Kind::Player && item.primary && !item.more.empty() ? 2 : 1;
@@ -612,7 +586,6 @@ void Panel::tick() {
             state->collapsed.erase(L"found");
             rebuild = true;
         }
-        // A plain refresh must not wipe the message of a failed action.
         if (!reply.message.empty() || reply.search || state->message.ends_with(L"...")) {
             state->message = reply.message;
             state->changed = true;
@@ -717,7 +690,6 @@ void Panel::click(float x, float y) {
         } else if (!s.keyboard) {
             s.focus = target->key;
             s.column = target->column;
-            // The mouse types with the real keyboard, so clicking the field only focuses it.
             if (target->key != L"search" || target->column) s.activate();
         }
         return;
@@ -739,7 +711,6 @@ void Panel::draw(ID2D1RenderTarget& target, IDWriteFactory& writer) {
     Canvas canvas(target, writer, *s.fonts);
     target.Clear(D2D1::ColorF(Background));
 
-    // Time since the last frame drives the easing; clamped so a hitch does not jump the motion.
     const auto now = Clock::now();
     const float dt = s.drawn.time_since_epoch().count()
         ? std::clamp(std::chrono::duration<float>(now - s.drawn).count(), 0.0f, 0.05f) : 0;
@@ -747,9 +718,8 @@ void Panel::draw(ID2D1RenderTarget& target, IDWriteFactory& writer) {
     s.frame_dt = dt;
     s.motion = false;
     s.opened = std::min(1.0f, s.opened + (dt > 0 ? dt / 0.17f : 0.0f));
-    const float t = 1 - s.opened, ease = 1 - t * t * t;  // ease-out cubic
+    const float t = 1 - s.opened, ease = 1 - t * t * t;
 
-    // The content eases in from the left and fades up over the panel's own background.
     winrt::com_ptr<ID2D1Layer> fade;
     D2D1_MATRIX_3X2_F base;
     target.GetTransform(&base);
@@ -762,7 +732,6 @@ void Panel::draw(ID2D1RenderTarget& target, IDWriteFactory& writer) {
     }
 
     canvas.headline(s.session->server_name, 27, 52, 36);
-    // The connected server's infrastructure version, small and quiet in the top corner.
     if (!s.session->server_version.empty()) {
         const std::wstring tag = L"server " + s.session->server_version;
         canvas.write(tag, PanelWidth - 24 - canvas.measure(tag, 16, DWRITE_FONT_WEIGHT_NORMAL), 44, 16, Muted);
@@ -772,7 +741,6 @@ void Panel::draw(ID2D1RenderTarget& target, IDWriteFactory& writer) {
     canvas.fill({148, 104, 285, 128}, White, 4);
     canvas.boxed(L"Crossplay active", {148, 104, 285, 128}, 15.5f, Background, DWRITE_FONT_WEIGHT_BOLD);
 
-    // Search field with its focus ring, then the panel options.
     const bool search_focus = s.focus == L"search" && s.column == 0;
     const float search_glow = s.lift(L"search#0", search_focus);
     if (search_glow > 0.01f) canvas.outline({21, 162, 888, 240}, Ring, 22, 3.5f, search_glow);
@@ -792,7 +760,6 @@ void Panel::draw(ID2D1RenderTarget& target, IDWriteFactory& writer) {
     s.targets.push_back({{28, 169, 882, 233}, L"search", 0});
     s.targets.push_back({{896, 176, 936, 226}, L"search", 1});
 
-    // The scrolling list.
     float total = 0, top_of_focus = 0, height_of_focus = 0;
     for (const auto& item : s.entries) {
         const float height = item.kind == Entry::Kind::Player || item.kind == Entry::Kind::Link ? PlayerHeight
@@ -845,20 +812,17 @@ void Panel::draw(ID2D1RenderTarget& target, IDWriteFactory& writer) {
             const float glow = s.lift(item.key + L"#0", focused);
             if (glow > 0.01f) canvas.fill({40, y + 8, 940, y + PlayerHeight - 8}, Raised, 16, glow * 0.55f);
             hit({40, y, 940, y + PlayerHeight}, item.key, 0);
-            // A rounded brand tile (not a round avatar) marks these as links, not people.
             const UINT32 tint = brand(item.title);
             const D2D1_RECT_F tile{56, middle - 32, 120, middle + 32};
             canvas.fill(tile, tint, 18);
             canvas.boxed(item.title.substr(0, 1), tile, 30, White, DWRITE_FONT_WEIGHT_BOLD);
             canvas.label(item.title, 148, middle - 32, middle, 23, White, DWRITE_FONT_WEIGHT_BOLD);
             canvas.label(item.status, 148, middle, middle + 30, 18, Muted, DWRITE_FONT_WEIGHT_NORMAL);
-            // A ghost button with an "opens outside" arrow, distinct from the solid friend buttons.
             const D2D1_RECT_F button{700, middle - 32, 876, middle + 32};
             const float press = s.flash(item.key + L"#btn");
             if (glow > 0.01f || press > 0)
                 canvas.fill(button, mix(Raised, tint, press), 32, std::max(glow * 0.5f, press));
             canvas.outline(button, mix(0x6a6a6a, White, std::max(glow, press)), 32, 2);
-            // The label and the arrow are centred together as one group.
             const float words = canvas.measure(item.primary->label, 22, DWRITE_FONT_WEIGHT_BOLD);
             const float start = (button.left + button.right - words - 26) / 2;
             canvas.label(item.primary->label, start, button.top, button.bottom, 22, White, DWRITE_FONT_WEIGHT_BOLD);
@@ -868,7 +832,6 @@ void Panel::draw(ID2D1RenderTarget& target, IDWriteFactory& writer) {
         } else if (item.kind == Entry::Kind::Player) {
             const float middle = y + PlayerHeight / 2;
             hit({40, y, 940, y + PlayerHeight}, item.key, 0);
-            // A soft highlight follows the focused row behind everything else.
             const float row_glow = s.lift(item.key + L"#row", focused);
             if (row_glow > 0.01f) canvas.fill({40, y + 8, 940, y + PlayerHeight - 8}, Raised, 16, row_glow * 0.55f);
             canvas.avatar(88, middle, item.online);
@@ -913,7 +876,6 @@ void Panel::draw(ID2D1RenderTarget& target, IDWriteFactory& writer) {
 
     canvas.fill({4, 940, PanelWidth, 941.5f}, Line);
     if (!s.message.empty()) canvas.write(s.message, 28, 970, 19, Muted);
-    // Prompts run right to left; each one is also clickable.
     float right = 948;
     auto footer = [&](Button button, const wchar_t* label, const wchar_t* key) {
         const float next = prompt(canvas, right, s.device, button, label);
@@ -971,10 +933,8 @@ void Panel::draw(ID2D1RenderTarget& target, IDWriteFactory& writer) {
         target.PopLayer();
         target.SetTransform(base);
     }
-    // Drop highlights that have fully settled so the map does not grow with the list.
     for (auto it = s.glow.begin(); it != s.glow.end();)
         it = it->second == 0 ? s.glow.erase(it) : std::next(it);
-    // Keep drawing while the open-in, the scroll or any highlight is still settling.
     s.animating = s.opened < 1.0f || s.shown_offset != s.offset || s.motion;
 }
 }

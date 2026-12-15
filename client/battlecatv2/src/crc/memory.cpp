@@ -75,9 +75,13 @@ namespace bc::Crc {
     }
 
     bool SafeMemoryAccess::WriteRaw(uintptr_t addr, const void* data, size_t len) {
-        if (!len) return true;
+        if (!len)
+            return true;
+
         EnsureSyscalls();
-        if (!g_zwProtect || !g_zwRead) return false;
+
+        if (!g_zwProtect || !g_zwRead)
+            return false;
 
         PVOID  pageBase = reinterpret_cast<PVOID>(addr & ~0xFFFULL);
         SIZE_T span = ((addr + len + 0xFFF) & ~0xFFFULL) - reinterpret_cast<uintptr_t>(pageBase);
@@ -100,9 +104,14 @@ namespace bc::Crc {
     }
 
     bool SafeMemoryAccess::ReadRaw(uintptr_t addr, void* buf, size_t len) {
-        if (!len) return true;
+        if (!len)
+            return true;
+
         EnsureSyscalls();
-        if (!g_zwRead) return false;
+
+        if (!g_zwRead)
+            return false;
+
         SIZE_T done = 0;
         return g_zwRead(reinterpret_cast<HANDLE>(-1), reinterpret_cast<PVOID>(addr), buf, len, &done) == 0 && done == len;
     }

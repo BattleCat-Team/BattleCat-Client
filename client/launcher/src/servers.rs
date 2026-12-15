@@ -7,7 +7,6 @@ use url::{Host, Url};
 
 use crate::trust::{self, Identity, Observed};
 
-/// The native proxy-list destination advertised by the server.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(try_from = "String")]
 pub struct ProxyEndpoint {
@@ -30,14 +29,11 @@ impl TryFrom<String> for ProxyEndpoint {
     }
 }
 
-/// A backend the player can connect to.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Server {
     pub name: String,
-    /// `https://host[:port]`; it also identifies the server in the list.
     pub address: String,
-    /// How the server proved itself on first contact; later connections require the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<Identity>,
 }
@@ -58,7 +54,6 @@ impl Server {
         (url.host_str().expect("validated host").trim_matches(['[', ']']).to_owned(), url.port_or_known_default().expect("https port"))
     }
 
-    /// A client that accepts only this server's known identity, and what its handshakes showed.
     pub fn client(&self) -> anyhow::Result<(reqwest::Client, Arc<Mutex<Observed>>)> {
         let observed = Arc::new(Mutex::new(Observed::default()));
         let client = reqwest::Client::builder()
@@ -74,7 +69,6 @@ impl Server {
     }
 }
 
-/// The address reduced to `https://host[:port]`; paths, credentials and queries are refused.
 pub fn origin(address: &str) -> anyhow::Result<String> {
     let address = address.trim();
     let url = Url::parse(if address.contains("://") { address.to_owned() } else { format!("https://{address}") }.as_str())

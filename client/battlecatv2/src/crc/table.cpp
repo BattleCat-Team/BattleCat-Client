@@ -1,5 +1,4 @@
 #include "crc/table.h"
-
 #include <array>
 #include <cstring>
 

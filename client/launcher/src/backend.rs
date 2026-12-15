@@ -9,15 +9,11 @@ use std::sync::{Arc, Mutex};
 use crate::servers::{ProxyEndpoint, Server};
 use crate::trust::{Identity, Observed};
 
-/// How the server identifies players.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
-    /// Free profiles by name.
     Open,
-    /// Protected accounts with passwords.
     Accounts,
-    /// Discord OAuth2 sign-in gated by server role.
     Discord,
 }
 
@@ -29,12 +25,10 @@ pub struct Info {
     pub allowed_builds: Vec<String>,
     pub authentication: Authentication,
     pub services: Services,
-    /// The server/backend infrastructure version, shown in the overlay.
     #[serde(default)]
     pub version: Option<String>,
     #[serde(default)]
     pub collision_improvements: bool,
-    /// Links the in-game overlay offers.
     pub discord_url: Option<String>,
     pub github_url: Option<String>,
 }
@@ -57,7 +51,6 @@ pub struct Authentication {
 pub struct User {
     pub id: String,
     pub username: String,
-    // Stored by the backend for future in-game profile pictures.
     #[allow(dead_code)]
     #[serde(default)]
     pub avatar_url: Option<String>,
@@ -116,7 +109,6 @@ struct Failure {
     message: Option<String>,
 }
 
-/// The server's account and connection API (`/revival/v1`).
 pub struct Backend {
     client: reqwest::Client,
     origin: String,
@@ -129,7 +121,6 @@ impl Backend {
         Ok(Self { client, origin: server.address.clone(), observed })
     }
 
-    /// The identity the server proved in its handshakes.
     pub fn identity(&self) -> Option<Identity> {
         self.observed.lock().unwrap().identity.clone()
     }
@@ -171,7 +162,6 @@ impl Backend {
         checked(self.call(Method::POST, "/revival/v1/auth/discord/exchange", Some(json!({ "code": code, "state": state })), None).await?)
     }
 
-    /// The signed-in player and username change quota, or None once the session ended.
     pub async fn session(&self, token: &str) -> anyhow::Result<Option<(User, Option<UsernameChanges>)>> {
         match self.call::<SignedIn>(Method::GET, "/revival/v1/auth/session", None, Some(token)).await {
             Ok(signed_in) => Ok(Some((valid_user(signed_in.user)?, signed_in.username_changes))),
@@ -198,7 +188,6 @@ impl Backend {
         Ok(())
     }
 
-    /// The ticket the game's R2 adapter opens its own session with.
     pub async fn game_ticket(&self, token: &str) -> anyhow::Result<String> {
         let reply: Ticket = self.call(Method::POST, "/revival/v1/auth/bootstrap-ticket", Some(json!({})), Some(token)).await?;
         ensure!(!reply.ticket.is_empty() && reply.ticket.len() <= 4096, "The server sent an invalid game ticket.");
@@ -239,7 +228,6 @@ impl Backend {
     }
 }
 
-/// The server shows another key than on first contact.
 #[derive(Debug)]
 pub struct IdentityChanged;
 
@@ -251,7 +239,6 @@ impl std::fmt::Display for IdentityChanged {
 
 impl std::error::Error for IdentityChanged {}
 
-/// The server no longer accepts the session token.
 #[derive(Debug)]
 struct Expired;
 
@@ -279,8 +266,6 @@ impl Backend {
     }
 }
 
-/// The error for a refused request. A wrong current password is also a 401; only invalid_session
-/// means the stored session ended.
 fn refused(status: StatusCode, bytes: &[u8], with_token: bool) -> anyhow::Error {
     let failure = serde_json::from_slice::<Failure>(bytes).ok();
     if status == StatusCode::UNAUTHORIZED && with_token
@@ -303,7 +288,6 @@ fn valid_user(user: User) -> anyhow::Result<User> {
     Ok(user)
 }
 
-/// The game opens this address with the shell, so only HTTPS pages pass, in their encoded form.
 fn web_link(text: &str) -> Option<String> {
     let url = url::Url::parse(text).ok().filter(|url| url.scheme() == "https" && url.has_host()
         && url.username().is_empty() && url.password().is_none())?;

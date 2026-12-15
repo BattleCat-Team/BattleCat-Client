@@ -1,11 +1,8 @@
 #include "crc/bootstrap.h"
-
 #include <Windows.h>
-
 #include <cstring>
 #include <optional>
 #include <span>
-
 #include "crc/memory.h"
 #include "crc/structural_finder.h"
 #include "log/logger.h"
@@ -72,19 +69,19 @@ bool Bootstrap() {
     const std::span<const uint8_t> image(reinterpret_cast<const uint8_t*>(base), imageSize);
     const std::optional<Profile> profile = FindStructural(image, *g_memory, params);
     if (!profile) {
-        Log::Message(Log::Level::Warn, "Protection", "%s", BC_XOR("Could not find the game's tamper-protection table; some fixes may not work").c_str());
+        Log::Message(Log::Level::Error, "Protection", "%s", BC_XOR("Could not find the tamper-protection table").c_str());
         return false;
     }
 
     g_repatch = new Repatch(*g_memory, *profile);
     if (!g_repatch->Load()) {
-        Log::Message(Log::Level::Warn, "Protection", "%s", BC_XOR("Found the tamper-protection table but could not load it; some fixes may not work").c_str());
+        Log::Message(Log::Level::Error, "Protection", "%s", BC_XOR("Found the tamper-protection table but could not load it").c_str());
         g_repatch = nullptr;
         return false;
     }
 
     g_imageBase = base;
-    Log::Message(Log::Level::Info, "Protection", "%s", BC_XOR("Game is ready for BattleCat's changes").c_str());
+    Log::Message(Log::Level::Info, "Protection", "%s", BC_XOR("CRC table repatcher initialized").c_str());
     Log::Message(Log::Level::Trace, "Protection", "%s table=0x%x size=0x%x root=0x%x seed=0x%x", BC_XOR("tamper-protection table").c_str(), profile->tableRva, profile->tableSize, profile->rootRva, profile->seed);
     return true;
 }

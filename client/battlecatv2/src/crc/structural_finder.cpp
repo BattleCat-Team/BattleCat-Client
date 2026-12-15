@@ -1,8 +1,6 @@
 #include "crc/structural_finder.h"
-
 #include <bit>
 #include <cstring>
-
 #include "crc/table.h"
 
 namespace bc::Crc {

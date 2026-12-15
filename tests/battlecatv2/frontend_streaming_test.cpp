@@ -41,7 +41,6 @@ uint8_t* MakeImage(const battlecat::ClientBuild& build) {
     return image;
 }
 
-// A stuck menu return: world loaded, manager loading, streamer on the server's map.
 struct NativeState {
     std::array<uint8_t, 4096> context{}, root{}, outer{}, monitor{}, descriptor{}, manager{}, streamer{};
     std::array<uint8_t, 64> world{};
@@ -125,11 +124,9 @@ TEST(FrontendStreamingLeavesTheFrontendLoadAndInterruptedStatesAlone) {
     if (!image) return;
     NativeState state(image, build);
     streaming::Watcher watcher(reinterpret_cast<uintptr_t>(image), build);
-    // Still on the frontend map: the native completion check can succeed.
     std::memcpy(state.world.data() + layout.worldMap, image + layout.frontendMap, 16);
     for (unsigned poll = 0; poll < 2 * streaming::kSupersededPolls; ++poll) CHECK(!watcher.Poll());
     CHECK(state.manager[layout.flags] == 0x0c);
-    // A state that clears before the deadline restarts the count.
     Store(state.world.data(), layout.worldMap, uint64_t{1});
     for (unsigned poll = 1; poll < streaming::kSupersededPolls; ++poll) CHECK(!watcher.Poll());
     Store(state.monitor.data(), 0, uint32_t{2});

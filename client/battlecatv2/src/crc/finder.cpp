@@ -1,7 +1,5 @@
 #include "crc/finder.h"
-
 #include <cstring>
-
 #include <battlecat/native/pattern.h>
 
 namespace bc::Crc {

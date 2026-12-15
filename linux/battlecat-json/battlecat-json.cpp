@@ -1,19 +1,3 @@
-// A Windows.Data.Json implementation for Wine/Proton prefixes.
-//
-// Wine's combase implements the Windows.Data.Json classes only as stubs: activating
-// JsonObject succeeds but Parse/TryParse and most methods return E_NOTIMPL, and JsonArray
-// cannot be activated at all. BattleCat's UPC runtime parses every backend reply with
-// JsonObject::TryParse (client/common/https.cpp), so a game under Proton dies in UPC_Init.
-//
-// This DLL implements the three Json classes (value, object, array) with the interfaces
-// the C++/WinRT projection calls: IJsonValue, IJsonObject, IJsonObjectWithDefaultValues,
-// IJsonArray, the statics factories, IMap/IVector and their views and iterators. The play
-// scripts copy it into the prefix's System32 and point the classes' registry
-// ActivatableClassId DllPath at it; every other Wine WinRT class is untouched.
-//
-// Built with MinGW-w64 (see Build.sh / the Linux play scripts):
-//   x86_64-w64-mingw32-g++ -shared -static -O2 -o battlecat-json.dll battlecat-json.cpp -lole32
-
 #define INITGUID
 #include <windows.h>
 #include <winstring.h>
@@ -30,8 +14,6 @@
 #include <vector>
 
 namespace {
-
-// --------------------------------------------------------------------------- utilities
 
 struct Combase {
     decltype(&WindowsCreateString) create_string = nullptr;
@@ -101,8 +83,6 @@ void set_member(Node& object, const std::wstring& name, NodePtr value) {
     }
     object.members.emplace_back(name, std::move(value));
 }
-
-// --------------------------------------------------------------------------- JSON text
 
 void append_escaped(std::wstring& out, const std::wstring& value) {
     out += L'"';
@@ -335,8 +315,6 @@ bool parse_json(const std::wstring& text, NodePtr& out) {
     return parser.parse(out);
 }
 
-// --------------------------------------------------------------------------- interfaces
-
 enum class JsonValueType : int { Null = 0, Boolean = 1, Number = 2, String = 3, Array = 4, Object = 5 };
 
 struct IJsonValue : IInspectable {
@@ -453,7 +431,6 @@ struct IJsonArrayStatics : IInspectable {
     virtual HRESULT STDMETHODCALLTYPE Parse(HSTRING input, IInspectable** value) = 0;
     virtual HRESULT STDMETHODCALLTYPE TryParse(HSTRING input, IInspectable** result, boolean* succeeded) = 0;
 };
-// Internal: lets our own objects hand their node to each other.
 struct INodeAccess : IInspectable {
     virtual NodePtr STDMETHODCALLTYPE Node() = 0;
 };
@@ -481,8 +458,6 @@ DEFINE_GUID(IID_INodeAccess, 0xb17c0001, 0x0000, 0x4a4a, 0x9a, 0x00, 0x00, 0x00,
 
 constexpr HRESULT E_JSON = E_INVALIDARG;
 constexpr TrustLevel BASE_TRUST = BaseTrust;
-
-// --------------------------------------------------------------------------- objects
 
 struct RefCounted {
     std::atomic<long> refs{1};
@@ -1108,8 +1083,6 @@ IJsonValue* wrap_value(const NodePtr& node) {
 IJsonObject* wrap_object(const NodePtr& node) { return new ObjectImpl(node); }
 IJsonArray* wrap_array(const NodePtr& node) { return new ArrayImpl(node); }
 
-// --------------------------------------------------------------------------- factories
-
 HRESULT parse_to(HSTRING input, NodePtr& node) {
     return parse_json(to_wstring(input), node) ? S_OK : E_JSON;
 }
@@ -1211,7 +1184,6 @@ struct ObjectFactory final : RefCounted, IJsonObjectStatics, IJsonValueStatics, 
         *result = ok ? reinterpret_cast<IInspectable*>(wrap_object(node)) : nullptr;
         return S_OK;
     }
-    // IJsonValueStatics, delegating value creation to a shared helper instance.
     HRESULT STDMETHODCALLTYPE Parse(HSTRING input, IJsonValue** value) override {
         NodePtr node;
         const HRESULT hr = parse_to(input, node);

@@ -40,11 +40,13 @@
     <ClCompile Include="src\build.cpp" />
     <ClCompile Include="src\native\pe_image.cpp" />
     <ClCompile Include="src\native\pattern.cpp" />
+    <ClCompile Include="src\native\version_stamp.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\battlecat\build.h" />
     <ClInclude Include="include\battlecat\native\pe_image.h" />
     <ClInclude Include="include\battlecat\native\pattern.h" />
+    <ClInclude Include="include\battlecat\native\version_stamp.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="src\generated\builds.inc" />

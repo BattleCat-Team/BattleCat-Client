@@ -1,14 +1,11 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <winhttp.h>
-
 #include <MinHook.h>
-
 #include <algorithm>
 #include <array>
 #include <mutex>
 #include <vector>
-
 #include "net/routing.h"
 
 namespace bc::Net {
@@ -125,8 +122,7 @@ bool ValidHost(const std::wstring& host) {
 bool Matches(std::wstring_view hostname) { return Match(hostname); }
 bool Matches(std::string_view hostname) { return Match(hostname); }
 
-bool InstallRouting(const std::wstring& backendHost, uint16_t backendPort,
-                    const std::wstring& proxyListHost, uint16_t proxyListPort) {
+bool InstallRouting(const std::wstring& backendHost, uint16_t backendPort, const std::wstring& proxyListHost, uint16_t proxyListPort) {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!ValidHost(backendHost) || !backendPort || !ValidHost(proxyListHost) || !proxyListPort) return false;
     if (!g_hooks.empty()) {

@@ -1,10 +1,7 @@
 #include "game/cert_bypass.h"
-
 #include <Windows.h>
-
 #include <cstdint>
 #include <cstring>
-
 #include "config/settings.h"
 #include "crc/bootstrap.h"
 #include "game/sites.h"
@@ -67,7 +64,7 @@ bool InstallEarly(uintptr_t base, const CertSites& sites) {
 bool InstallCertBypass() {
     const uintptr_t base = Crc::g_imageBase;
     if (base == 0) {
-        Log::Message(Log::Level::Warn, "Connection", "%s", BC_XOR("Could not set up the secure connection: the game is not ready").c_str());
+        Log::Message(Log::Level::Error, "Connection", "%s", BC_XOR("Could not set up the secure connection").c_str());
         return false;
     }
 
@@ -85,15 +82,12 @@ bool InstallCertBypass() {
         Sleep(kResolveIntervalMs);
     }
     if (!resolved) {
-        Log::Message(Log::Level::Warn, "Connection", "%s", BC_XOR("This game version is not supported: the certificate check was not found. The game cannot connect").c_str());
+        Log::Message(Log::Level::Error, "Connection", "%s", BC_XOR("This game version is probably not supported because the certificate check was not found.").c_str());
         return false;
     }
 
-    Log::Message(Log::Level::Info, "Connection", "%s", BC_XOR("Found the game's certificate check").c_str());
     Log::Message(Log::Level::Trace, "Connection", "%s verify=0x%zx mode=0x%x result=0x%x early=0x%zx", BC_XOR("certificate check found:").c_str(), static_cast<size_t>(sites.verify), sites.modeOffset, sites.resultOffset, static_cast<size_t>(sites.early));
 
-    // The .text patches below need VirtualProtect, which the packed image guards. Lift the
-    // guard immediately before writing, so the window for a re-hook is minimal.
     if (Settings::kDisableVmpVirtualProtect) {
         if (Hooking::DisableVmpVirtualProtect()) {
             Log::Message(Log::Level::Trace, "Protection", "%s", BC_XOR("relaxed a memory guard").c_str());
@@ -105,10 +99,10 @@ bool InstallCertBypass() {
     const bool verify = InstallVerify(base, sites);
     const bool early = InstallEarly(base, sites);
     if (verify && early) {
-        Log::Message(Log::Level::Info, "Connection", "%s", BC_XOR("Secure connection to the BattleCat server is set up").c_str());
+        Log::Message(Log::Level::Info, "Connection", "%s", BC_XOR("Connection to the server is set up").c_str());
         return true;
     }
-    Log::Message(Log::Level::Error, "Connection", "%s verify=%d early=%d", BC_XOR("Could not set up the secure connection; the game cannot connect").c_str(), verify ? 1 : 0, early ? 1 : 0);
+    Log::Message(Log::Level::Error, "Connection", "%s verify=%d early=%d", BC_XOR("Could not set up the connection").c_str(), verify ? 1 : 0, early ? 1 : 0);
     return false;
 }
 

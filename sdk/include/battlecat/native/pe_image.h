@@ -20,7 +20,6 @@ struct Section {
 
 class PeImage {
 public:
-    // Requires an image in memory/RVA layout, not raw PE file layout
     explicit PeImage(std::span<const uint8_t> image);
 
     bool Valid() const { return valid_; }
@@ -28,7 +27,6 @@ public:
     const std::vector<Section>& Sections() const { return sections_; }
     std::optional<Section> FindSection(std::string_view name) const;
 
-    // Follows chained x64 unwind entries to the primary function start
     std::optional<uint32_t> FunctionStart(uint32_t rva) const;
 
     std::optional<uint32_t> ReadU32(size_t offset) const;

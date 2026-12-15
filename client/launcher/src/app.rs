@@ -15,11 +15,8 @@ use crate::{discord, log, sessions};
 
 struct App {
     settings: Mutex<Settings>,
-    /// The name a second client on the same PC plays under (`--player`).
     player: Option<String>,
-    /// Profiles of the games started from this window that are still running.
     running: Mutex<Vec<String>>,
-    /// Identities of checked addresses, kept once the player adds the server.
     checked: Mutex<HashMap<String, Identity>>,
 }
 
@@ -32,7 +29,6 @@ impl App {
         self.settings().servers.into_iter().find(|server| server.address == address).context("This server is not in the list.")
     }
 
-    /// Connects to a saved server and keeps the identity it proves on first contact.
     async fn connect(&self, server: &Server) -> anyhow::Result<(Backend, Info)> {
         let backend = Backend::new(server)?;
         let info = backend.info().await?;
@@ -53,7 +49,6 @@ impl App {
         Ok(Overview::of(&settings, self.player.as_deref()))
     }
 
-    /// Reserves the profile of a starting game.
     fn claim(&self, profile: &str, mode: Mode) -> anyhow::Result<()> {
         let mut running = self.running.lock().unwrap();
         ensure!(running.is_empty() || self.settings().multiple_instances, "The game is already running.");
@@ -65,7 +60,6 @@ impl App {
         Ok(())
     }
 
-    /// Frees a profile and returns how many games still run.
     fn release(&self, profile: &str) -> usize {
         let mut running = self.running.lock().unwrap();
         if let Some(index) = running.iter().position(|known| known == profile) {
@@ -75,12 +69,10 @@ impl App {
     }
 }
 
-/// A command's error as the window shows it.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Failure {
     message: String,
-    /// The server shows another key; the player may trust it again.
     identity_changed: bool,
 }
 
@@ -117,7 +109,6 @@ impl Overview {
     }
 }
 
-/// What a server offers, from its handshake.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Probe {
@@ -125,11 +116,8 @@ struct Probe {
     name: String,
     mode: Mode,
     registration: bool,
-    /// The server accepts the installed game version.
     supported: bool,
-    /// The signed-in account on servers with accounts.
     user: Option<String>,
-    /// Remaining BattleCat username changes for Discord-authenticated accounts.
     username_changes: Option<UsernameChanges>,
 }
 
@@ -154,7 +142,6 @@ fn select_server(app: State<'_, App>, address: String) -> Reply<Overview> {
     })?)
 }
 
-/// Checks an address before the player adds it; its first contact decides the identity kept.
 #[tauri::command]
 async fn check_address(app: State<'_, App>, address: String) -> Reply<Probe> {
     let server = Server::new("Server", &address)?;
@@ -207,7 +194,6 @@ fn remove_server(app: State<'_, App>, address: String) -> Reply<Overview> {
     })?)
 }
 
-/// Accepts the key a server shows now, after its operator replaced it.
 #[tauri::command]
 fn trust_again(app: State<'_, App>, address: String) -> Reply<Overview> {
     log::write(format!("Trusting the new identity of {address}"));
@@ -235,7 +221,6 @@ fn set_multiple_instances(app: State<'_, App>, enabled: bool) -> Reply<Overview>
     })?)
 }
 
-/// The handshake with a saved server, with the account signed in there.
 #[tauri::command]
 async fn probe(app: State<'_, App>, address: String) -> Reply<Probe> {
     let server = app.server(&address)?;
@@ -408,8 +393,6 @@ async fn play(handle: AppHandle, app: State<'_, App>) -> Reply<()> {
     Ok(())
 }
 
-/// `--play` starts the game with the saved settings without opening the window; `--player NAME`
-/// plays a second client on this PC under its own free profile.
 struct Options {
     play: bool,
     player: Option<String>,

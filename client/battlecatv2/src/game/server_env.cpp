@@ -16,12 +16,6 @@
 namespace bc::Game {
 
 namespace {
-
-// The native server-environment settings store: the client reads proxylist/connect_local/connect_dev
-// from a map<string,string> behind a magic-static singleton. We resolve the store getter + setter in
-// the unpacked image and call setter(getter(), "proxylist", host) -- the same store the client's own
-// command-line parser fills when launched with -proxylist <host>. Without it the store is empty, the
-// UI shows "unknown", and the client falls back to localhost.
 using Getter = void*(__fastcall*)();
 using Setter = void(__fastcall*)(void* store, const char* key, const char* value);
 
@@ -32,7 +26,7 @@ struct Text {
     uintptr_t base = 0;
 };
 
-// lea reg,[rip+disp32] (REX.W 48/4c; opcode 8D; modrm mod=00 rm=101) whose target == strAddr.
+// lea reg,[rip+disp32] (REX.W 48/4c; opcode 8D; modrm mod=00 rm=101) whose target == strAddr
 bool IsLeaTo(const uint8_t* p, uintptr_t instrAddr, uintptr_t strAddr) {
     if (!(p[0] == 0x48 || p[0] == 0x4c) || p[1] != 0x8d || (p[2] & 0xc7) != 0x05) return false;
     int32_t disp;
@@ -49,8 +43,7 @@ int FindAllCString(uintptr_t base, uintptr_t end, const char* needle, uintptr_t*
         uintptr_t next = reinterpret_cast<uintptr_t>(region.BaseAddress) + region.RegionSize;
         if (next > end) next = end;
         if (next <= cursor) break;
-        constexpr DWORD kR = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ |
-                             PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+        constexpr DWORD kR = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
         if (region.State == MEM_COMMIT && (region.Protect & (PAGE_GUARD | PAGE_NOACCESS)) == 0 &&
             (region.Protect & kR) != 0) {
             const auto* d = reinterpret_cast<const uint8_t*>(cursor);
@@ -71,7 +64,6 @@ int CollectLeas(const Text& t, const uintptr_t* targets, int ntargets, uintptr_t
     return n;
 }
 
-// The nearest `call` (E8 rel32) ending at or just before `lea`; its target is the store getter.
 uintptr_t CallBefore(const Text& t, uintptr_t lea, uint32_t maxBack) {
     const uintptr_t textStart = t.base + t.rva;
     if (lea < textStart) return 0;
@@ -91,8 +83,7 @@ bool GetText(uintptr_t base, Text& t) {
     if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew <= 0 || dos->e_lfanew > 0x100000) return false;
     const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + static_cast<uintptr_t>(dos->e_lfanew));
     if (nt->Signature != IMAGE_NT_SIGNATURE) return false;
-    const battlecat::native::PeImage image(
-        {reinterpret_cast<const uint8_t*>(base), nt->OptionalHeader.SizeOfImage});
+    const battlecat::native::PeImage image({reinterpret_cast<const uint8_t*>(base), nt->OptionalHeader.SizeOfImage});
     const auto text = image.FindSection(".text");
     if (!text || !text->Executable()) return false;
     t.base = base;
@@ -102,7 +93,6 @@ bool GetText(uintptr_t base, Text& t) {
     return true;
 }
 
-// True if `pat` occurs within `window` bytes of fn's start (bounded by .text).
 bool HasBytes(const Text& t, uintptr_t fn, const uint8_t* pat, size_t patLen, size_t window) {
     const uintptr_t textStart = t.base + t.rva;
     if (fn < textStart) return false;
@@ -115,19 +105,13 @@ bool HasBytes(const Text& t, uintptr_t fn, const uint8_t* pat, size_t patLen, si
     return false;
 }
 
-// The setter (store,key,value): lea rdx,[rcx+0x60] + mov rbx,r8 (3rd arg) and no map-empty check
-// (which every reader has) -- it always inserts.
 bool LooksLikeSetter(const Text& t, uintptr_t fn) {
     static const uint8_t leaMap[] = {0x48, 0x8d, 0x51, 0x60};  // lea rdx,[rcx+0x60]
     static const uint8_t movVal[] = {0x49, 0x8b, 0xd8};        // mov rbx,r8
     static const uint8_t empty[] = {0x83, 0x79, 0x68, 0x00};   // cmp dword [rcx+0x68],0
-    return HasBytes(t, fn, leaMap, sizeof(leaMap), 0x24) &&
-           HasBytes(t, fn, movVal, sizeof(movVal), 0x24) &&
-           !HasBytes(t, fn, empty, sizeof(empty), 0x1a);
+    return HasBytes(t, fn, leaMap, sizeof(leaMap), 0x24) && HasBytes(t, fn, movVal, sizeof(movVal), 0x24) && !HasBytes(t, fn, empty, sizeof(empty), 0x1a);
 }
 
-// Store getter: the connect_local reader calls getter() right before loading the key, and the getter
-// opens with a magic-static guard (mov eax,[rip]; cmp eax,2).
 uintptr_t ResolveGetter(uintptr_t base, uintptr_t end, const Text& t) {
     uintptr_t keyStr[4];
     const int nkey = FindAllCString(base, end, "connect_local", keyStr, 4);
@@ -145,7 +129,6 @@ uintptr_t ResolveGetter(uintptr_t base, uintptr_t end, const Text& t) {
     return 0;
 }
 
-// Setter: the function a getter caller invokes next that matches the setter signature.
 uintptr_t ResolveSetter(const Text& t, uintptr_t getter) {
     const uintptr_t textStart = t.base + t.rva, textEnd = textStart + t.size;
     for (size_t i = 0; i + 5 <= t.size; ++i) {
@@ -174,22 +157,20 @@ std::string NarrowAscii(const std::wstring& w) {
     return s;
 }
 
-// Returns true once proxylist is set; false while the image is still unpacking (caller retries).
 bool ApplyInner(uintptr_t base) {
-    const uintptr_t end = base + reinterpret_cast<const IMAGE_NT_HEADERS64*>(
-        base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew)->OptionalHeader.SizeOfImage;
+    const uintptr_t end = base + reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew)->OptionalHeader.SizeOfImage;
     Text t;
     if (!GetText(base, t)) return false;
 
     const uintptr_t getter = ResolveGetter(base, end, t);
-    if (!getter) return false;  // not unpacked yet; retry
+    if (!getter) return false;
     const uintptr_t setter = ResolveSetter(t, getter);
-    if (!setter) { Log::Message(Log::Level::Warn, "Server", "%s", BC_XOR("Could not tell the game where to find the server list").c_str()); return false; }
+    if (!setter) { Log::Message(Log::Level::Error, "Server", "%s", BC_XOR("Could not tell the game where to find the server list").c_str()); return false; }
 
     const std::string host = NarrowAscii(Config::Get().proxyListHost);
     if (host.empty()) { Log::Message(Log::Level::Trace, "Server", "%s", BC_XOR("no server-list host configured").c_str()); return true; }
     void* const store = reinterpret_cast<Getter>(getter)();
-    if (!store) { Log::Message(Log::Level::Warn, "Server", "%s", BC_XOR("Could not reach the game's server settings").c_str()); return false; }
+    if (!store) { Log::Message(Log::Level::Error, "Server", "%s", BC_XOR("Could not reach the server settings").c_str()); return false; }
     reinterpret_cast<Setter>(setter)(store, "proxylist", host.c_str());
     Log::Message(Log::Level::Info, "Server", "%s %s", BC_XOR("Server list points to").c_str(), host.c_str());
     return true;
@@ -209,7 +190,7 @@ int ApplyServerEnvironment() {
     const uintptr_t base = Crc::g_imageBase;
     if (base == 0) return 0;
     const int result = ApplyGuarded(base);
-    if (result < 0) Log::Message(Log::Level::Warn, "Server", "%s", BC_XOR("Could not apply the server-list setting").c_str());
+    if (result < 0) Log::Message(Log::Level::Error, "Server", "%s", BC_XOR("Could not apply the server-list setting").c_str());
     return result < 0 ? 0 : result;
 }
 

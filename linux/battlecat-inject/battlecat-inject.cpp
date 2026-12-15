@@ -1,7 +1,3 @@
-// Minimal Windows helper run inside a Proton prefix by the Linux launcher.
-// Starts XDefiant.exe suspended with the inherited BATTLECAT_* environment,
-// queues inject\BattleCat.dll via early-bird APC, waits for BATTLECAT_ROUTING_READY,
-// prints "READY <pid>" to stdout, and then waits for XDefiant.exe to exit.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 

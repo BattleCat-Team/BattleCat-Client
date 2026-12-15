@@ -1,5 +1,4 @@
 #include "crc/repatch.h"
-
 #include <algorithm>
 
 namespace bc::Crc {

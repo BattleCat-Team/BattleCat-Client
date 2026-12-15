@@ -1,11 +1,9 @@
 #pragma once
 
 #include <Windows.h>
-
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-
 #include "crc/repatch.h"
 
 namespace bc::Memory {

@@ -1,7 +1,5 @@
 #include "hook/vmp.h"
-
 #include <Windows.h>
-
 #include <cstdint>
 #include <cstring>
 
@@ -18,9 +16,6 @@ bool DisableVmpVirtualProtect() {
         return false;
     }
 
-    // The syscall index is reconstructed from the untouched neighbour (NtProtectVirtualMemory
-    // is always one below NtQuerySection). Only the first five bytes are rewritten, so the
-    // upper bytes of the original `mov eax, imm32` stay in place.
     __try {
         const uint8_t index = static_cast<uint8_t>(neighbour[4] - 1);
         const uint8_t stub[] = {0x4C, 0x8B, 0xD1, 0xB8, index};  // mov r10, rcx ; mov eax, <index>

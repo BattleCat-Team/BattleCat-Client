@@ -46,7 +46,6 @@ unsigned long long expiry(const std::wstring& text) {
     ULARGE_INTEGER result{}; result.LowPart = file.dwLowDateTime; result.HighPart = file.dwHighDateTime;
     return result.QuadPart / 10000000 - 11644473600ULL;
 }
-/// The backend's name rule: 1-64 UTF-8 bytes without control characters. Anything else never reaches the game.
 bool valid_name(const std::string& name) {
     return !name.empty() && name.size() <= 64 && std::none_of(name.begin(), name.end(), [](unsigned char c) { return c < 32 || c == 127; });
 }
@@ -127,7 +126,6 @@ std::string Session::get_ticket() {
     }
     return ticket;
 }
-/// The game resolves other players through Ubisoft Connect; their names come from the backend.
 std::string Session::user_name(const std::string& id) {
     if (!uuid(id)) return {};
     {
@@ -189,7 +187,6 @@ std::shared_ptr<Session> load_session(unsigned product) {
     session->get_ticket();
     wchar_t appdata[MAX_PATH]{};
     if (FAILED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, appdata))) throw std::runtime_error("Cannot locate the player save directory.");
-    // Keep the existing profile save directory across the rename.
     session->saves = std::filesystem::path(appdata) / L"XDefiantRevival" / session->server / session->mode / session->user / std::to_string(product);
     std::filesystem::create_directories(session->saves);
     return session;

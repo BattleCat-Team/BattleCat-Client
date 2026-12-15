@@ -6,7 +6,6 @@ use zeroize::Zeroize;
 
 use crate::backend::Mode;
 
-/// Session tokens by server and profile, protected per OS user.
 pub fn key(address: &str, server_id: &str, mode: Mode, player: &str) -> String {
     match mode {
         Mode::Open => format!("{address}|{server_id}|open|{player}"),

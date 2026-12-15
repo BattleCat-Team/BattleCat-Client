@@ -9,7 +9,6 @@ use crate::settings::{self, Settings};
 use crate::trust::Identity;
 use crate::{fonts, log, sessions};
 
-/// The stored session for this server and profile, while the server still accepts it.
 pub async fn stored_session(backend: &Backend, server: &Server, info: &Info, player: &str) -> anyhow::Result<Option<(String, User, Option<UsernameChanges>)>> {
     let key = sessions::key(&server.address, &info.server_id, info.authentication.mode, player);
     let Some(token) = sessions::load(&key) else { return Ok(None) };
@@ -22,29 +21,28 @@ pub async fn stored_session(backend: &Backend, server: &Server, info: &Info, pla
     }
 }
 
-/// The stored session for this server and profile, while the server still accepts it.
 pub async fn stored_user(backend: &Backend, server: &Server, info: &Info, player: &str) -> anyhow::Result<Option<(String, User)>> {
     Ok(stored_session(backend, server, info, player).await?.map(|(token, user, _)| (token, user)))
 }
 
-/// Whether the server accepts the installed game; an installation without version file is not refused.
 pub fn version_allowed(info: &Info) -> bool {
-    Installation::find().ok().and_then(|installation| installation.build()).is_none_or(|build| info.allowed_builds.contains(&build))
+    any_build() || Installation::find().ok().and_then(|installation| installation.build()).is_none_or(|build| info.allowed_builds.contains(&build))
 }
 
-/// A game start whose session is ready.
+fn any_build() -> bool {
+    std::env::var("BATTLECAT_DEBUG_ANY_BUILD").is_ok_and(|value| value == "1")
+}
+
 pub struct Start {
     installation: Installation,
     variables: Vec<(String, String)>,
     username: String,
     server: String,
     pub mode: Mode,
-    /// The session's profile; each profile plays only once at a time.
     pub profile: String,
 }
 
 impl Start {
-    /// Starts the game; the session's secrets are wiped once it has them.
     pub fn launch(self) -> anyhow::Result<Game> {
         let game = launch::start(&self.installation, &self.variables)?;
         log::write(format!("Started the game as {} on {} (process {})", self.username, self.server, game.id));
@@ -58,15 +56,13 @@ impl Drop for Start {
     }
 }
 
-/// Connects to the selected server and prepares the game's session. Returns the identity a server
-/// proved on first contact, for the settings.
 pub async fn prepare(settings: &Settings, player: &str) -> anyhow::Result<(Start, Option<Identity>)> {
     let installation = Installation::find()?;
     let server = settings.server();
     let backend = Backend::new(server)?;
     let info = backend.info().await?;
     let identity = server.identity.clone().or(backend.identity());
-    if let Some(build) = installation.build() {
+    if let Some(build) = installation.build().filter(|_| !any_build()) {
         ensure!(info.allowed_builds.contains(&build), "This server does not support your game version.");
     }
     let mode = info.authentication.mode;
@@ -98,6 +94,7 @@ pub async fn prepare(settings: &Settings, player: &str) -> anyhow::Result<(Start
         ("BATTLECAT_PROXY_LIST_HOST", info.services.proxy_list.host.clone()),
         ("BATTLECAT_PROXY_LIST_PORT", info.services.proxy_list.port.to_string()),
         ("BATTLECAT_COLLISION_IMPROVEMENTS", info.collision_improvements.to_string()),
+        ("BATTLECAT_ALLOWED_BUILDS", info.allowed_builds.join(",")),
     ];
     if let Some(Identity::Key(key)) = &identity {
         variables.push(("BATTLECAT_SERVER_KEY", key.clone()));
@@ -112,7 +109,6 @@ pub async fn prepare(settings: &Settings, player: &str) -> anyhow::Result<(Start
     if let Some(url) = info.github_url {
         variables.push(("BATTLECAT_GITHUB_URL", url));
     }
-    // The overlay's fonts come from the player's game packages; without them it uses system fonts.
     match fonts::prepare(&installation.directory, &settings::directory().join("fonts")) {
         Ok(directory) => variables.push(("BATTLECAT_FONTS", directory.to_string_lossy().into_owned())),
         Err(error) => log::write(format!("Overlay fonts unavailable: {error:#}")),
@@ -125,7 +121,6 @@ pub async fn prepare(settings: &Settings, player: &str) -> anyhow::Result<(Start
     Ok((start, identity.filter(|_| server.identity.is_none())))
 }
 
-/// `--play`: starts the game with the saved settings without a window and returns once it connected.
 pub fn headless(player: Option<String>) -> anyhow::Result<()> {
     let mut settings = settings::load();
     let player = player.unwrap_or_else(|| settings.player_name.clone());

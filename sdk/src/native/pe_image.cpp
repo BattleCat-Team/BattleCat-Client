@@ -89,7 +89,6 @@ std::optional<uint32_t> PeImage::FunctionStart(uint32_t rva) const {
         } else {
             uint32_t start = *begin;
             auto unwind = ReadU32(entry + 8);
-            // Chained unwind info points at the primary function entry.
             for (unsigned depth = 0; unwind && depth < 8; ++depth) {
                 if (*unwind >= image_.size()) {
                     return std::nullopt;

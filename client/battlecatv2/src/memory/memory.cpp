@@ -1,7 +1,5 @@
 #include "memory/memory.h"
-
 #include <Windows.h>
-
 #include <battlecat/native/pattern.h>
 #include <battlecat/native/pe_image.h>
 

@@ -1,7 +1,5 @@
 #include "diag/proof_flip.h"
-
 #include <cstdint>
-
 #include "config/settings.h"
 #include "crc/bootstrap.h"
 #include "crc/memory.h"

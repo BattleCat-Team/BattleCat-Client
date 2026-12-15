@@ -2,11 +2,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::ensure;
 
-/// The game folder the launcher was copied into.
 pub struct Installation {
     pub directory: PathBuf,
     pub executable: PathBuf,
-    /// BattleCatCore, injected before the game initializes.
     pub core: PathBuf,
 }
 
@@ -19,7 +17,6 @@ impl Installation {
         Ok(installation)
     }
 
-    /// The build ID the server's allowed builds list, read from version.txt.
     pub fn build(&self) -> Option<String> {
         build_id(&std::fs::read_to_string(self.directory.join("version.txt")).ok()?)
     }
@@ -40,7 +37,6 @@ fn resolve_game_directory() -> PathBuf {
     local
 }
 
-/// `main_<a>_<b>_<c>_<revision>_...` and `s02_...` name the builds `main_<revision>` and `s02_<revision>`.
 fn build_id(version: &str) -> Option<String> {
     let mut parts = version.lines().next()?.trim().split('_');
     let family = parts.next().filter(|family| matches!(*family, "main" | "s02"))?;

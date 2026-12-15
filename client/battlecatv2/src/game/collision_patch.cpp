@@ -1,14 +1,10 @@
 #include "game/collision_patch.h"
-
 #include <Windows.h>
-
 #include <array>
 #include <cstdint>
 #include <cstring>
-
 #include <battlecat/build.h>
 #include <battlecat/native/pe_image.h>
-
 #include "crc/bootstrap.h"
 #include "crc/memory.h"
 #include "hook/protected.h"
@@ -90,7 +86,7 @@ void ApplyTeamCollisionOverride(uintptr_t movement, uintptr_t contactInfo, uint8
         }
 
         const auto teamCheck = reinterpret_cast<TeamCheckFn>(agentVtable[0x300 / sizeof(uintptr_t)]);
-        // vtable+0x300 returns non-zero for hostile agents and 0 for friendly agents.
+        // vtable+0x300 returns non-zero for hostile agents and 0 for friendly agents
         *outResult = (teamCheck(otherAgent, localAgent) == 0) ? 1 : 2;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -106,11 +102,10 @@ void* __fastcall DetourContactCallback(uintptr_t movement, uintptr_t contactInfo
 
 void InstallCollisionPatch() {
     if (Crc::g_imageBase == 0 || Crc::g_repatch == nullptr) {
-        Log::Message(Log::Level::Warn, "Collision","%s", BC_XOR("collision: crc not ready").c_str());
+        Log::Message(Log::Level::Warn, "Collision", "%s", BC_XOR("Could not turn on the player collision fix: tamper protection is not ready").c_str());
         return;
     }
 
-    // The active-agent path calls the team check and conditionally selects the blocking result.
     constexpr std::array<uint8_t, 18> kTeamCheck{
         0xff, 0x90, 0x00, 0x03, 0x00, 0x00, 0x8b, 0x4d, 0x9b,
         0x84, 0xc0, 0x0f, 0xb6, 0xc9, 0x41, 0x0f, 0x45, 0xce
@@ -130,33 +125,34 @@ void InstallCollisionPatch() {
         }
     }
     if (teamCheckRva == 0 || teamCheckRva < kCastBlockOffset) {
-        Log::Message(Log::Level::Warn, "Collision","%s", BC_XOR("collision: player team check unavailable").c_str());
+        Log::Message(Log::Level::Warn, "Collision", "%s", BC_XOR("The player collision fix is not available for this game version").c_str());
         return;
     }
 
     const size_t imageSize = ImageSize(base);
     if (imageSize == 0) {
-        Log::Message(Log::Level::Warn, "Collision","%s", BC_XOR("collision: invalid PE image").c_str());
+        Log::Message(Log::Level::Warn, "Collision", "%s", BC_XOR("Could not turn on the player collision fix: the game image could not be read").c_str());
         return;
     }
     const battlecat::native::PeImage image({reinterpret_cast<const uint8_t*>(base), imageSize});
     const std::optional<uint32_t> callbackRva = image.FunctionStart(teamCheckRva);
     if (!callbackRva) {
-        Log::Message(Log::Level::Warn, "Collision","%s", BC_XOR("collision: callback start not found").c_str());
+        Log::Message(Log::Level::Warn, "Collision", "%s", BC_XOR("Could not turn on the player collision fix: its game code was not found").c_str());
+        Log::Message(Log::Level::Trace, "Collision", "%s teamCheck=0x%x", BC_XOR("collision callback start not found:").c_str(), teamCheckRva);
         return;
     }
 
     const uint32_t castRva = teamCheckRva - kCastBlockOffset;
     std::array<uint8_t, kCastBlockSize> castCode{};
     if (!memory.Read(castRva, castCode.data(), castCode.size())) {
-        Log::Message(Log::Level::Warn, "Collision","%s", BC_XOR("collision: failed to read cast block").c_str());
+        Log::Message(Log::Level::Warn, "Collision", "%s", BC_XOR("Could not turn on the player collision fix: its game code could not be read").c_str());
+        Log::Message(Log::Level::Trace, "Collision", "%s rva=0x%x", BC_XOR("collision cast block unreadable:").c_str(), castRva);
         return;
     }
-    if (castCode[0] != 0x4c || castCode[1] != 0x8d || castCode[2] != 0x0d ||
-        castCode[0x12] != 0x4c || castCode[0x13] != 0x8d || castCode[0x14] != 0x05 ||
-        castCode[0x36] != 0xe8 ||
-        castCode[0x40] != 0x4c || castCode[0x41] != 0x8d || castCode[0x42] != 0x0d) {
-        Log::Message(Log::Level::Warn, "Collision","%s", BC_XOR("collision: unexpected cast sequence").c_str());
+    if (castCode[0] != 0x4c || castCode[1] != 0x8d || castCode[2] != 0x0d || castCode[0x12] != 0x4c || castCode[0x13] != 0x8d || castCode[0x14] != 0x05 ||
+        castCode[0x36] != 0xe8 || castCode[0x40] != 0x4c || castCode[0x41] != 0x8d || castCode[0x42] != 0x0d) {
+        Log::Message(Log::Level::Warn, "Collision", "%s", BC_XOR("Could not turn on the player collision fix: its game code looks different than expected").c_str());
+        Log::Message(Log::Level::Trace, "Collision", "%s rva=0x%x", BC_XOR("collision cast sequence unexpected:").c_str(), castRva);
         return;
     }
 
@@ -165,15 +161,13 @@ void InstallCollisionPatch() {
     g_dynamicCast = reinterpret_cast<DynamicCastFn>(ResolveRel32(base, castRva + 0x36, castCode.data() + 0x36, 5));
     g_typeB = ResolveRel32(base, castRva + 0x40, castCode.data() + 0x40, 7);
 
-    if (!Hooking::InstallProtected(reinterpret_cast<void*>(base + *callbackRva),
-                                   reinterpret_cast<void*>(&DetourContactCallback),
-                                   reinterpret_cast<void**>(&g_origContactCallback))) {
-        Log::Message(Log::Level::Warn, "Collision","%s", BC_XOR("collision: failed to hook contact callback").c_str());
+    if (!Hooking::InstallProtected(reinterpret_cast<void*>(base + *callbackRva), reinterpret_cast<void*>(&DetourContactCallback), reinterpret_cast<void**>(&g_origContactCallback))) {
+        Log::Message(Log::Level::Warn, "Collision", "%s", BC_XOR("Could not turn on the player collision fix (hook failed)").c_str());
         return;
     }
 
-    Log::Message(Log::Level::Info, "Collision", "%s callback=0x%x teamCheck=0x%x", BC_XOR("collision: player movement hook installed").c_str(),
-              *callbackRva, teamCheckRva);
+    Log::Message(Log::Level::Info, "Collision", "%s", BC_XOR("Player collision fix is active").c_str());
+    Log::Message(Log::Level::Trace, "Collision", "%s callback=0x%x teamCheck=0x%x", BC_XOR("player collision hook:").c_str(), *callbackRva, teamCheckRva);
 }
 
 }

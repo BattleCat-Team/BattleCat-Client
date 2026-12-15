@@ -18,8 +18,6 @@ mod platform {
 
     use crate::game::Installation;
 
-    /// The game connects to its backend only after BattleCatCore signals this event. Protected client
-    /// initialization can delay the injected load by more than 15 seconds.
     const READY_TIMEOUT: Duration = Duration::from_secs(120);
 
     pub struct Game {
@@ -39,8 +37,6 @@ mod platform {
         }
     }
 
-    /// Starts the game suspended with `variables` added to the environment and queues BattleCatCore
-    /// on its main thread, so it loads before the game's own initialization (early-bird APC).
     pub fn start(installation: &Installation, variables: &[(String, String)]) -> anyhow::Result<Game> {
         let arguments: Vec<String> = std::env::var("BATTLECAT_DEBUG_GAME_ARGS")
             .ok().map(|text| serde_json::from_str(&text)).transpose().context("Invalid debug game arguments")?.unwrap_or_default();
@@ -75,7 +71,6 @@ mod platform {
     }
 
     impl Game {
-        /// Waits until BattleCatCore connected the game; a game that does not get there is closed.
         pub fn wait_ready(&self) -> anyhow::Result<()> {
             let handles = [self.ready, self.process];
             let result = unsafe { WaitForMultipleObjects(&handles, false, READY_TIMEOUT.as_millis() as u32) };
@@ -121,7 +116,6 @@ mod platform {
         Ok(())
     }
 
-    /// The launcher's own environment with stale BattleCat values replaced; debug switches stay.
     pub(super) fn environment_block(variables: &[(String, String)]) -> Vec<u16> {
         let mut entries: Vec<(String, String)> = std::env::vars_os()
             .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
@@ -188,8 +182,6 @@ mod platform {
         }
     }
 
-    /// Starts the game on Linux via `umu-run` and the Windows injector helper (`battlecat-inject.exe`),
-    /// which launches `XDefiant.exe` suspended and queues `BattleCat.dll` inside the Proton prefix.
     pub fn start(installation: &Installation, variables: &[(String, String)]) -> anyhow::Result<Game> {
         let arguments: Vec<String> = std::env::var("BATTLECAT_DEBUG_GAME_ARGS")
             .ok()
@@ -224,7 +216,6 @@ mod platform {
             .stdout(Stdio::null())
             .stderr(Stdio::inherit());
 
-        // Clear stale BATTLECAT_* values while keeping BATTLECAT_DEBUG_* switches.
         for (key, _) in std::env::vars() {
             let upper = key.to_ascii_uppercase();
             if upper.starts_with("BATTLECAT_") && !upper.starts_with("BATTLECAT_DEBUG_") {

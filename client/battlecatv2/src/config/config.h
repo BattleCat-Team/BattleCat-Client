@@ -7,9 +7,6 @@
 
 namespace bc::Config {
 
-// Transport TLS handling, chosen at runtime (BATTLECAT_TLS) so one DLL serves every server.
-// Insecure: accept any server certificate (servers present an ephemeral self-signed cert).
-// OwnCa: verify the server against our own CA (client side not implemented yet; see dllmain).
 enum class TlsMode { Insecure, OwnCa };
 
 struct Values {
@@ -24,6 +21,8 @@ struct Values {
     std::wstring proxyListHost;
     uint16_t proxyListPort = 0;
     bool collisionImprovements = false;
+    std::wstring allowedBuilds;
+    bool anyBuild = false;
 
     bool HasEndpoint() const {
         return !backendHost.empty() && backendPort != 0 && !proxyListHost.empty() && proxyListPort != 0;

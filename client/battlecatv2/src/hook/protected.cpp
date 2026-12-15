@@ -1,7 +1,5 @@
 #include "hook/protected.h"
-
 #include <cstdint>
-
 #include "crc/bootstrap.h"
 #include "hook/hook.h"
 #include "log/logger.h"

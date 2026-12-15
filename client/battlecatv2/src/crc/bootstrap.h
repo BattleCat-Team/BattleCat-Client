@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-
 #include "crc/repatch.h"
 
 namespace bc::Crc {

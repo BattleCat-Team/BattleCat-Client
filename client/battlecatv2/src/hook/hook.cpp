@@ -1,5 +1,4 @@
 #include "hook/hook.h"
-
 #include <MinHook.h>
 
 namespace bc::Hooking {

@@ -9,22 +9,16 @@ use rustls::{DigitallySignedStruct, Error, RootCertStore, SignatureScheme};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-/// How a server proves it is the one the player added.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "kind", content = "key")]
 pub enum Identity {
-    /// A certificate Windows trusts for the server's address.
     Public,
-    /// The key the server showed on first contact, as curl pins it: `sha256//` and the base64
-    /// SHA-256 of its SubjectPublicKeyInfo. Servers without a domain sign their own certificates.
     Key(String),
 }
 
-/// What a connection's handshake showed.
 #[derive(Debug, Default)]
 pub struct Observed {
     pub identity: Option<Identity>,
-    /// The server no longer shows the identity it had.
     pub changed: bool,
 }
 
@@ -68,8 +62,6 @@ impl ServerCertVerifier for Verifier {
     }
 }
 
-/// TLS settings that accept the server only with its known identity; a server seen for the first
-/// time is accepted with the identity it shows, which `observed` reports.
 pub fn config(known: Option<Identity>, observed: Arc<Mutex<Observed>>) -> anyhow::Result<rustls::ClientConfig> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut roots = RootCertStore::empty();

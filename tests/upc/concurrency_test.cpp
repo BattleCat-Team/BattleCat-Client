@@ -197,7 +197,6 @@ int main() {
 
     for (int i = 0; i < 8; ++i) {
         upc::complete(upc::acquire(ctx), (void*)slow_callback, nullptr, 0);
-        // A context must not dispatch two callback batches simultaneously.
         static std::vector<std::thread> workers;
         workers.emplace_back([&] { UPC_Update(ctx); });
         std::this_thread::sleep_for(std::chrono::milliseconds(2));

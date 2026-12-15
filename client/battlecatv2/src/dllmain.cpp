@@ -1,9 +1,9 @@
 #include <Windows.h>
-
 #include "config/config.h"
 #include "config/settings.h"
 #include "crc/bootstrap.h"
 #include "diag/proof_flip.h"
+#include "game/build_check.h"
 #include "game/cert_bypass.h"
 #include "game/collision_patch.h"
 #include "game/frontend_streaming.h"
@@ -31,7 +31,7 @@ DWORD WINAPI Worker(LPVOID) {
     bc::Config::Load();
     bc::Log::Init();
 	if (!bc::Hooking::Init()) {
-        bc::Log::Message(bc::Log::Level::Error, "Startup", "%s", BC_XOR("Could not start BattleCat: the hook system failed. The game will not connect").c_str());
+        bc::Log::Message(bc::Log::Level::Error, "Startup", "%s", BC_XOR("Could not start BattleCat: the hooking framework failed").c_str());
         return 1;
     }
 
@@ -40,13 +40,15 @@ DWORD WINAPI Worker(LPVOID) {
     bc::Log::Message(bc::Log::Level::Trace, "Startup", "%s endpoint=%d backendPort=%u proxyPort=%u", BC_XOR("settings loaded:").c_str(), config.HasEndpoint() ? 1 : 0, config.backendPort, config.proxyListPort);
 
     if (!config.HasEndpoint()) {
-        bc::Log::Message(bc::Log::Level::Warn, "Connection", "%s", BC_XOR("No server was selected; start the game from the BattleCat launcher").c_str());
+        bc::Log::Message(bc::Log::Level::Warn, "Connection", "%s", BC_XOR("No server was selected. Start the game from a compatible launcher").c_str());
     } else if (bc::Net::InstallRouting(config)) {
-        bc::Log::Message(bc::Log::Level::Info, "Connection", "%s", BC_XOR("Game traffic goes to the chosen BattleCat server").c_str());
+        bc::Log::Message(bc::Log::Level::Info, "Connection", "%s", BC_XOR("Game traffic goes to the chosen server").c_str());
     } else {
         bc::Log::Message(bc::Log::Level::Error, "Connection", "%s", BC_XOR("Could not send the game's traffic to the chosen server").c_str());
     }
     SignalRoutingReady();
+
+    bc::Game::BuildCheck::Start(reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)), config.HasEndpoint());
 
     if (bc::Settings::kFinishSupersededFrontendStreaming) {
         bc::Game::FrontendStreaming::Start(reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)));
@@ -58,10 +60,9 @@ DWORD WINAPI Worker(LPVOID) {
             bc::Diag::RunProofFlip();
         }
         if (crcReady) {
-            // Transport TLS mode (BATTLECAT_TLS). Verifying against our own CA is not implemented on
-            // the client yet, so own-ca falls back to the insecure bypass for now; see the TLS plan.
+			// TODO: implement own CA verification
             if (config.tls == bc::Config::TlsMode::OwnCa) {
-                bc::Log::Message(bc::Log::Level::Trace, "Connection", "%s", BC_XOR("own-CA verification not implemented yet; using the insecure path").c_str());
+                bc::Log::Message(bc::Log::Level::Trace, "Connection", "%s", BC_XOR("own CA verification not implemented yet. Falling back to the insecure path").c_str());
             }
             bc::Game::InstallCertBypass();
             if (config.collisionImprovements) {
@@ -69,7 +70,6 @@ DWORD WINAPI Worker(LPVOID) {
             }
         }
         if (crcReady && bc::Settings::kSetServerEnv) {
-            // The store getter/setter only appear once the image unpacks; retry until resolved.
             for (int attempt = 0; attempt < 24; ++attempt) {
                 if (bc::Game::ApplyServerEnvironment() > 0) {
                     break;

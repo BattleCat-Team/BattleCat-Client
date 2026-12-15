@@ -4,7 +4,6 @@
 #include <optional>
 #include <span>
 #include <string_view>
-
 #include "crc/profile.h"
 #include "crc/repatch.h"
 

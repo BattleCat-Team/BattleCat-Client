@@ -13,14 +13,10 @@ pub const DEFAULT_PLAYER_NAME: &str = "XDefiantPlayer";
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub servers: Vec<Server>,
-    /// The address of the server the launcher connects to.
     pub selected: String,
-    /// The name on servers with free profiles.
     pub player_name: String,
-    /// Lets the player start the game again while it runs, e.g. two profiles on one PC.
     #[serde(default)]
     pub multiple_instances: bool,
-    /// Overrides the language from uplay_install.state for installations without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install_language: Option<String>,
 }
@@ -38,7 +34,6 @@ impl Settings {
         self.servers.iter().find(|server| server.address == self.selected).unwrap_or(&self.servers[0])
     }
 
-    /// Keeps the identity a server proved on first contact. Returns whether it is new.
     pub fn remember(&mut self, address: &str, identity: Option<Identity>) -> bool {
         match (self.servers.iter_mut().find(|server| server.address == address), identity) {
             (Some(server), Some(identity)) if server.identity.is_none() => {
@@ -67,7 +62,6 @@ fn path() -> PathBuf {
     directory().join("settings.json")
 }
 
-/// A settings file that cannot be read is set aside, so the launcher still starts.
 pub fn load() -> Settings {
     let path = path();
     let Ok(text) = fs::read_to_string(&path) else { return Settings::default() };

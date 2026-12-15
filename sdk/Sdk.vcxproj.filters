@@ -30,6 +30,9 @@
     <ClCompile Include="src\native\pe_image.cpp">
       <Filter>src\native</Filter>
     </ClCompile>
+    <ClCompile Include="src\native\version_stamp.cpp">
+      <Filter>src\native</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\battlecat\build.h">
@@ -39,6 +42,9 @@
       <Filter>include\battlecat\native</Filter>
     </ClInclude>
     <ClInclude Include="include\battlecat\native\pe_image.h">
+      <Filter>include\battlecat\native</Filter>
+    </ClInclude>
+    <ClInclude Include="include\battlecat\native\version_stamp.h">
       <Filter>include\battlecat\native</Filter>
     </ClInclude>
   </ItemGroup>

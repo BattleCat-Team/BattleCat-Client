@@ -1,13 +1,10 @@
 #include "log/logger.h"
-
 #include <Windows.h>
-
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <string>
-
 #include "../../common/game_log.h"
 #include "config/config.h"
 #include "config/settings.h"
@@ -38,12 +35,10 @@ void EmitConsole(Level level, std::string_view category, std::string_view messag
     }
     SYSTEMTIME now{};
     GetLocalTime(&now);
-    const char* mark = level == Level::Error ? "!!" : level == Level::Warn ? "!!"
-                     : level == Level::Trace ? " ." : "  ";
+    const char* mark = level == Level::Error ? "!!" : level == Level::Warn ? "!!" : level == Level::Trace ? " ." : "  ";
     char line[1200];
     const int length = _snprintf_s(line, sizeof(line), _TRUNCATE, "%02u:%02u:%02u %s %-11.*s %.*s\n", now.wHour,
-        now.wMinute, now.wSecond, mark, static_cast<int>(category.size()), category.data(),
-        static_cast<int>(message.size()), message.data());
+        now.wMinute, now.wSecond, mark, static_cast<int>(category.size()), category.data(), static_cast<int>(message.size()), message.data());
     if (length <= 0) {
         return;
     }

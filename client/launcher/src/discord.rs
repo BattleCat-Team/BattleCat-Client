@@ -24,7 +24,6 @@ const ERROR_HTML: &str = concat!(
     "<p style=\"color:#8b8e95\">You can close this tab and try again in the launcher.</p></div></body></html>"
 );
 
-/// Validates the server's Discord OAuth start payload and returns the loopback bind address and path.
 fn validate_start(start: &DiscordStart) -> anyhow::Result<(SocketAddr, String)> {
     ensure!(!start.state.is_empty() && start.state.len() <= 256, "The server sent an invalid Discord sign-in state.");
     ensure!(start.authorize_url.len() <= 2048, "The server sent an invalid Discord sign-in link.");
@@ -46,8 +45,6 @@ fn validate_start(start: &DiscordStart) -> anyhow::Result<(SocketAddr, String)> 
     Ok((SocketAddr::from(([127, 0, 0, 1], port)), path))
 }
 
-/// Runs the Discord OAuth loopback flow: binds the local callback port, opens the browser, and
-/// waits for Discord to redirect back with `(code, state)`.
 pub fn authorize(start: &DiscordStart) -> anyhow::Result<(String, String)> {
     let (bind_addr, expected_path) = validate_start(start)?;
     let listener = TcpListener::bind(bind_addr)

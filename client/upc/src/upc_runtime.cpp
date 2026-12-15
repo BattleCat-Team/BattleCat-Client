@@ -742,7 +742,6 @@ UPC_API int UPC_UserGet(void *context, char *inOptUserIdUtf8, UPC_User **outUser
         trace_social("UPC_UserGet");
         auto ctx = upc::acquire(context); if (!ctx || !outUser) return -2;
         *outUser = nullptr;
-        // The game may spell a profile ID in upper case; answer with the spelling it asked for.
         std::string id = inOptUserIdUtf8 && *inOptUserIdUtf8 ? inOptUserIdUtf8 : ctx->session->user;
         std::string key = id;
         std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });

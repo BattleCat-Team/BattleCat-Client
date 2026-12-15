@@ -1,5 +1,3 @@
-// Puts the Social panel on the game's own frame, so it works in exclusive fullscreen,
-// and takes keyboard, mouse and controller input away from the game while it is open.
 #include "panel.h"
 #include <MinHook.h>
 #include <d3d11_1.h>
@@ -23,7 +21,6 @@ namespace {
 using winrt::com_ptr;
 using Clock = std::chrono::steady_clock;
 
-/// Formats a diagnostic line for the game log.
 std::string fmt(_Printf_format_string_ const char* format, ...) {
     char buffer[512];
     va_list args;
@@ -33,7 +30,6 @@ std::string fmt(_Printf_format_string_ const char* format, ...) {
     return length > 0 ? std::string(buffer, std::min<size_t>(static_cast<size_t>(length), sizeof(buffer) - 1)) : std::string();
 }
 
-// Shared with the game's window and input threads.
 std::atomic<bool> capturing{false};
 std::mutex mutex;
 std::shared_ptr<Session> pending;
@@ -52,19 +48,13 @@ Present1Fn original_present1{};
 ExecuteFn original_execute{};
 PadFn original_pad{}, original_pad_ex{};
 
-// A D3D12 swap chain exposes no device; its command queue is caught the only way possible,
-// from the game's own calls. Set once, then kept for the process.
 std::atomic<ID3D12CommandQueue*> game_queue{nullptr};
-// The ExecuteCommandLists hook exists only to catch the queue; it is removed right after,
-// so a second present overlay (such as RivaTuner) keeps its own hook on that shared function.
 void* execute_target{};
 std::atomic<bool> execute_hooked{false};
 void release_queue_hook();
 
-// Pad buttons in XInput's layout, whichever controller they came from.
 struct Pad { WORD buttons = 0; short x = 0, y = 0; };
 
-/// Reads DualShock 4 and DualSense input reports, which XInput does not see.
 class PlayStationPad {
 public:
     ~PlayStationPad() { close(); }
@@ -207,7 +197,6 @@ float4 compose(Vertex v) : SV_Target {
 
 struct Constants { float screen[2], panel, linear; float step[2], cursor[2]; };
 
-/// A texture that can be drawn into and sampled from.
 struct Surface {
     com_ptr<ID3D11Texture2D> texture;
     com_ptr<ID3D11ShaderResourceView> view;
@@ -224,12 +213,11 @@ Surface surface(ID3D11Device* device, UINT width, UINT height, DXGI_FORMAT forma
     return result;
 }
 
-/// Everything that exists only while the panel is open. Used on the render thread.
 struct Overlay {
     std::unique_ptr<Panel> panel;
     com_ptr<ID3D11Device> device;
     com_ptr<ID3D11DeviceContext1> context;
-    com_ptr<ID3D11On12Device> on12; // Set when the game renders with D3D12.
+    com_ptr<ID3D11On12Device> on12;
     com_ptr<ID3DDeviceContextState> state;
     com_ptr<ID3D11VertexShader> vertex;
     com_ptr<ID3D11PixelShader> blur, compose;
@@ -250,9 +238,6 @@ struct Overlay {
     POINT pointer{-1, -1};
 
     explicit Overlay(std::shared_ptr<Session> session, IDXGISwapChain* chain) : panel(std::make_unique<Panel>(std::move(session))) {
-        // A D3D11 swap chain hands back its device directly. A D3D12 one does not: it has no
-        // D3D11 device, so we draw through D3D11On12 on the game's own command queue, which was
-        // caught from the game's ExecuteCommandLists calls.
         if (SUCCEEDED(chain->GetDevice(__uuidof(ID3D11Device), device.put_void()))) {
             log(Level::Detail, "Social", "The game draws with DirectX 11");
         } else {
@@ -279,7 +264,6 @@ struct Overlay {
             const auto level = device->GetFeatureLevel();
             const UINT flags = device->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED
                 ? D3D11_1_CREATE_DEVICE_CONTEXT_STATE_SINGLETHREADED : 0;
-            // Our own context state keeps the game's pipeline bindings untouched.
             winrt::check_hresult(device.as<ID3D11Device1>()->CreateDeviceContextState(flags, &level, 1,
                 D3D11_SDK_VERSION, __uuidof(ID3D11Device1), nullptr, state.put()));
         }
@@ -430,7 +414,6 @@ struct Overlay {
         if (pad.y < -16000) now |= XINPUT_GAMEPAD_DPAD_DOWN;
         if (pad.x < -16000) now |= XINPUT_GAMEPAD_DPAD_LEFT;
         if (pad.x > 16000) now |= XINPUT_GAMEPAD_DPAD_RIGHT;
-        // Prompts match the controller in the player's hands from the start.
         if (first_input && source != Device::Keyboard) use(source);
         first_input = false;
         constexpr WORD directions = XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN |
@@ -454,7 +437,6 @@ struct Overlay {
     }
     bool first_input = true;
 
-    /// The game gets input back only once nothing is held, so the closing press does not reach it.
     bool released() const {
         for (int key : {VK_ESCAPE, VK_RETURN, VK_TAB, VK_LBUTTON}) if (GetAsyncKeyState(key) & 0x8000) return false;
         return !held;
@@ -474,7 +456,6 @@ struct Overlay {
         context->Draw(3, 0);
     }
 
-    /// Returns false when the panel has finished closing.
     bool frame(IDXGISwapChain* chain) {
         com_ptr<ID3D11Texture2D> back;
         if (on12) {
@@ -517,7 +498,6 @@ struct Overlay {
         ID3D11Buffer* buffers[]{constants.get()};
         context->PSSetConstantBuffers(0, 1, buffers);
 
-        // Blur at quarter size: two rounds of a separable Gaussian.
         const UINT small_width = std::max(1u, screen.Width / 4), small_height = std::max(1u, screen.Height / 4);
         const float unit = screen.Height / 2160.0f;
         Constants values{};
@@ -548,7 +528,6 @@ struct Overlay {
         if (on12) {
             ID3D11Resource* wrapped[]{back.get()};
             on12->ReleaseWrappedResources(wrapped, 1);
-            // Submits to the game's queue before it presents.
             context->Flush();
         } else context->SwapDeviceContextState(previous.get(), nullptr);
         if (!reported) {
@@ -577,8 +556,6 @@ void render(IDXGISwapChain* chain) {
     if (FAILED(chain->GetDesc(&description)) || description.OutputWindow != game) return;
     try {
         if (!overlay) {
-            // On a D3D12 swap chain, wait until the game's command queue has been caught;
-            // keep the panel open meanwhile instead of consuming the request and failing.
             com_ptr<ID3D11Device> d3d11;
             if (FAILED(chain->GetDevice(__uuidof(ID3D11Device), d3d11.put_void())) && !game_queue.load()) return;
             std::shared_ptr<Session> session;
@@ -623,7 +600,6 @@ HRESULT STDMETHODCALLTYPE hooked_present1(IDXGISwapChain1* chain, UINT interval,
 }
 
 void STDMETHODCALLTYPE hooked_execute(ID3D12CommandQueue* self, UINT count, ID3D12CommandList* const* lists) {
-    // The direct queue is the one that renders and presents; copy/compute queues are not it.
     if (!game_queue.load() && self && self->GetDesc().Type == D3D12_COMMAND_LIST_TYPE_DIRECT) {
         ID3D12CommandQueue* expected = nullptr;
         self->AddRef();
@@ -643,7 +619,6 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
     if (capturing) {
         const bool keyboard = message >= WM_KEYFIRST && message <= WM_KEYLAST;
         const bool mouse = message >= WM_MOUSEFIRST && message <= WM_MOUSELAST;
-        // Alt combinations stay with Windows (Alt+Tab, Alt+F4, Alt+Enter).
         const bool system = message == WM_SYSKEYDOWN || message == WM_SYSKEYUP || message == WM_SYSCHAR;
         if ((keyboard && !system) || mouse) {
             std::lock_guard<std::mutex> lock(mutex);
@@ -678,7 +653,6 @@ void hook(void* target, void* replacement, void* original) {
         throw std::runtime_error("Cannot hook the game for the friends overlay.");
 }
 
-/// Presentation functions are shared by every swap chain, so a throwaway one reveals them.
 void hook_presentation() {
     const auto window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 8, 8, nullptr, nullptr, nullptr, nullptr);
     DXGI_SWAP_CHAIN_DESC description{};
@@ -701,8 +675,6 @@ void hook_presentation() {
     winrt::check_hresult(result);
 }
 
-/// ExecuteCommandLists is shared by every command queue, so a throwaway one reveals it.
-/// Only present if the game turns out to use DirectX 12; harmless otherwise.
 void hook_command_queue() {
     com_ptr<ID3D12Device> device;
     if (FAILED(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), device.put_void()))) return;
@@ -716,7 +688,6 @@ void hook_command_queue() {
     execute_hooked = true;
 }
 
-/// Lets go of the shared ExecuteCommandLists hook once the queue is known.
 void release_queue_hook() {
     if (game_queue.load() && execute_hooked.exchange(false)) {
         MH_DisableHook(execute_target);
