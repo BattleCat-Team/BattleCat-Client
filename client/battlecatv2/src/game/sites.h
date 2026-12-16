@@ -15,6 +15,12 @@ struct CertSites {
     uintptr_t early = 0;
     unsigned earlyCount = 0;
 
+    uintptr_t remoteCertFile = 0;
+    unsigned remoteCertFileCount = 0;
+
+    uintptr_t localCertFile = 0;
+    unsigned localCertFileCount = 0;
+
     bool Ready() const { return verifyCount == 1 && earlyCount == 1; }
 };
 

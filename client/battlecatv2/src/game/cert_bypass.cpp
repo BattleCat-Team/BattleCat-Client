@@ -17,6 +17,37 @@ namespace {
 constexpr unsigned kResolveAttempts = 120;
 constexpr DWORD kResolveIntervalMs = 500;
 
+using LoadRemoteCertFn = uint8_t(__fastcall*)(void* sslCtx, uint32_t mode, const char* certPath);
+using LoadLocalCertFn = uint8_t(__fastcall*)(void* sslCtx, uint32_t mode, const char* certPath, const char* keyPath, const char* password, uint8_t flag);
+
+LoadRemoteCertFn g_origLoadRemoteCert = nullptr;
+LoadLocalCertFn g_origLoadLocalCert = nullptr;
+
+bool FileExistsA(const char* path) {
+    if (path == nullptr || *path == '\0') {
+        return false;
+    }
+    const DWORD attrs = GetFileAttributesA(path);
+    return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+uint8_t __fastcall DetourLoadRemoteCert(void* sslCtx, uint32_t mode, const char* certPath) {
+    if (!FileExistsA(certPath)) {
+        Log::Message(Log::Level::Trace, "Connection", "Skipping missing remote cert file: %s", certPath ? certPath : "(null)");
+        return 0;
+    }
+    return g_origLoadRemoteCert(sslCtx, mode, certPath);
+}
+
+uint8_t __fastcall DetourLoadLocalCert(void* sslCtx, uint32_t mode, const char* certPath, const char* keyPath, const char* password, uint8_t flag) {
+    if (!FileExistsA(certPath) || !FileExistsA(keyPath)) {
+        Log::Message(Log::Level::Trace, "Connection", "Skipping missing local cert/key files: %s / %s",
+            certPath ? certPath : "(null)", keyPath ? keyPath : "(null)");
+        return 0;
+    }
+    return g_origLoadLocalCert(sslCtx, mode, certPath, keyPath, password, flag);
+}
+
 void Put32(uint8_t* at, uint32_t value) {
     std::memcpy(at, &value, sizeof(value));
 }
@@ -98,6 +129,19 @@ bool InstallCertBypass() {
 
     const bool verify = InstallVerify(base, sites);
     const bool early = InstallEarly(base, sites);
+    bool guardedRemote = false;
+    bool guardedLocal = false;
+    if (sites.remoteCertFileCount == 1) {
+        guardedRemote = Hooking::InstallProtected(reinterpret_cast<void*>(base + sites.remoteCertFile),
+            reinterpret_cast<void*>(&DetourLoadRemoteCert), reinterpret_cast<void**>(&g_origLoadRemoteCert));
+    }
+    if (sites.localCertFileCount == 1) {
+        guardedLocal = Hooking::InstallProtected(reinterpret_cast<void*>(base + sites.localCertFile),
+            reinterpret_cast<void*>(&DetourLoadLocalCert), reinterpret_cast<void**>(&g_origLoadLocalCert));
+    }
+    Log::Message(Log::Level::Trace, "Connection", "missing-cert guards: remote=%d (0x%zx) local=%d (0x%zx)",
+        guardedRemote ? 1 : 0, static_cast<size_t>(sites.remoteCertFile),
+        guardedLocal ? 1 : 0, static_cast<size_t>(sites.localCertFile));
     if (verify && early) {
         Log::Message(Log::Level::Info, "Connection", "%s", BC_XOR("Connection to the server is set up").c_str());
         return true;
