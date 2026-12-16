@@ -178,7 +178,8 @@ int main() {
         parts.dwUrlPathLength = parts.dwExtraInfoLength = static_cast<DWORD>(-1);
     const std::wstring url(options["url"].begin(), options["url"].end());
     if (!WinHttpCrackUrl(url.c_str(), 0, 0, &parts) || parts.nScheme != INTERNET_SCHEME_HTTPS) return 3;
-    const std::wstring path(parts.lpszUrlPath, parts.dwUrlPathLength);
+    // WinHttpOpenRequest takes the path with its query: "/social/search?q=..." sent without "?q=..." searches for nothing.
+    const std::wstring path = std::wstring(parts.lpszUrlPath, parts.dwUrlPathLength) + std::wstring(parts.lpszExtraInfo, parts.dwExtraInfoLength);
 
     Request request{nullptr, nullptr, path, options.count("data") > 0, insecure};
     request.session = WinHttpOpen(L"BattleCatCurlShim", WINHTTP_ACCESS_TYPE_NO_PROXY,
