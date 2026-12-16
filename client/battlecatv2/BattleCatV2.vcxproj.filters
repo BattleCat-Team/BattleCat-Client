@@ -66,6 +66,9 @@
     <ClCompile Include="src\diag\proof_flip.cpp">
       <Filter>src\diag</Filter>
     </ClCompile>
+    <ClCompile Include="src\diag\crash_report.cpp">
+      <Filter>src\diag</Filter>
+    </ClCompile>
     <ClCompile Include="src\dllmain.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -141,6 +144,9 @@
       <Filter>src\crc</Filter>
     </ClInclude>
     <ClInclude Include="src\diag\proof_flip.h">
+      <Filter>src\diag</Filter>
+    </ClInclude>
+    <ClInclude Include="src\diag\crash_report.h">
       <Filter>src\diag</Filter>
     </ClInclude>
     <ClInclude Include="src\game\build_check.h">

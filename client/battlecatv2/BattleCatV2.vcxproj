@@ -39,7 +39,7 @@
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
-      <AdditionalDependencies>ws2_32.lib;winhttp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>ws2_32.lib;winhttp.lib;dbghelp.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -66,6 +66,7 @@
     <ClCompile Include="src\game\server_env.cpp" />
     <ClCompile Include="src\game\frontend_streaming.cpp" />
     <ClCompile Include="src\diag\proof_flip.cpp" />
+    <ClCompile Include="src\diag\crash_report.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\common\game_log.h" />
@@ -93,6 +94,7 @@
     <ClInclude Include="src\game\server_env.h" />
     <ClInclude Include="src\game\frontend_streaming.h" />
     <ClInclude Include="src\diag\proof_flip.h" />
+    <ClInclude Include="src\diag\crash_report.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\sdk\Sdk.vcxproj">

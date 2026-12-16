@@ -2,6 +2,7 @@
 #include "config/config.h"
 #include "config/settings.h"
 #include "crc/bootstrap.h"
+#include "diag/crash_report.h"
 #include "diag/proof_flip.h"
 #include "game/build_check.h"
 #include "game/cert_bypass.h"
@@ -33,6 +34,9 @@ DWORD WINAPI Worker(LPVOID) {
 	if (!bc::Hooking::Init()) {
         bc::Log::Message(bc::Log::Level::Error, "Startup", "%s", BC_XOR("Could not start BattleCat: the hooking framework failed").c_str());
         return 1;
+    }
+    if (!bc::Diag::InstallCrashReport()) {
+        bc::Log::Message(bc::Log::Level::Warn, "Startup", "%s", BC_XOR("Crash reports may be incomplete: the game can replace the crash handler").c_str());
     }
 
     const bc::Config::Values& config = bc::Config::Get();
