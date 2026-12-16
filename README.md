@@ -67,17 +67,19 @@ If something goes wrong, the logs are the first thing we'll ask for:
 ## Building
 
 You need Visual Studio 2026 with *Desktop development with C++* and Rust
-(stable, MSVC). Open `BattleCat.sln`, build `Release|x64`, done. The DLLs and
-test programs end up in `build\bin\Release`, the launcher in
-`build\cargo\release\battlecat-launcher.exe`. The first launcher build
-downloads its crates, so give it a minute.
+(stable, MSVC). Run `Build.bat`: it builds everything and puts a ready client
+package in `output\client`. The first launcher build downloads its crates, so
+give it a minute.
 
-To put a package together, copy:
+You can also open `BattleCat.sln` and build `Release|x64` yourself. The DLLs
+and test programs end up in `build\bin\Release`, the launcher in
+`build\cargo\release\battlecat-launcher.exe`. `Build.bat` then copies:
 
 - `build\cargo\release\battlecat-launcher.exe` as `BattleCatLauncher.exe`
 - `build\bin\Release\BattleCatV2.dll` as `inject\BattleCat.dll`
 - `uplay_r264.dll` and `upc_r2_loader64.dll` from `build\bin\Release`
 - `client\package\BattlEye\BELauncher.ini` as `BattlEye\BELauncher.ini`
+- `THIRD-PARTY-NOTICES.txt` as `battlecat\licenses\THIRD_PARTY.txt`
 
 The tests are plain console programs in `build\bin\Release` that exit with the
 number of failures (`UpcModuleTests` wants the folder of the DLLs as its
