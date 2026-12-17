@@ -34,10 +34,10 @@ constexpr uint32_t kPostMatchRva = 0x1cd2c20;       // sub_CD22C20(flow): decide
 constexpr uint32_t kTransitionCallRva = 0xe48252;    // world transition: call sub_CDDF010(manager, null, 1, 0)
 constexpr uint32_t kTransitionReturnRva = kTransitionCallRva + 5;
 constexpr uint32_t kQuickplaySentinelRva = 0x755bb80; // qword_7FF7325ABB80: Quickplay sentinel playlist GUID
-constexpr uint32_t kAddPlaylistRva = 0x11d9a0;       // sub_7FF72B16D9A0(array*, const Playlist*)
+constexpr uint32_t kSetQuickplayRva = 0x1d8b890;     // sub_CDDB890(manager, const PlaylistArray*): copies the list
 constexpr uint32_t kSelectedPlaylist = 296;
 constexpr uint32_t kState = 272;
-constexpr uint32_t kQuickplayPlaylists = 8320;       // 0x2080: { Playlist* data; uint32_t count; uint32_t capacity; }
+constexpr uint32_t kQuickplayPlaylists = 8272;       // the custom playlist's entries (+8320 is the ranked list)
 constexpr uint32_t kRequeuePending = 8384;          // byte: post-match requeue armed
 constexpr uint32_t kFlowMatchInfo = 80;             // post-match flow -> match info
 constexpr uint32_t kMatchPlaylist = 1984;           // match info -> playlist (same key as +296)
@@ -60,13 +60,13 @@ using SetPlaylistFn = uint64_t(__fastcall*)(uintptr_t manager, const Playlist* p
 using SetPlaylistGuardedFn = uint64_t(__fastcall*)(uintptr_t manager, const Playlist* playlist, bool notify, bool force);
 using UpdateFn = uint64_t(__fastcall*)(uintptr_t manager, uintptr_t a2, uintptr_t a3);
 using PostMatchFn = char(__fastcall*)(uintptr_t flow);
-using AddPlaylistFn = void(__fastcall*)(void* array, const Playlist* item);
+using SetQuickplayFn = char(__fastcall*)(uintptr_t manager, const PlaylistArray* playlists);
 
 SetPlaylistFn g_setPlaylist = nullptr;
 SetPlaylistGuardedFn g_setPlaylistGuarded = nullptr;
 UpdateFn g_update = nullptr;
 PostMatchFn g_postMatch = nullptr;
-AddPlaylistFn g_addPlaylist = nullptr;
+SetQuickplayFn g_setQuickplay = nullptr;
 uintptr_t g_transitionReturn = 0;
 Playlist g_quickplaySentinel;
 
@@ -122,12 +122,11 @@ void SnapshotQuickplay(uintptr_t manager) {
 }
 
 void RestoreQuickplay(uintptr_t manager) {
-    if (g_quickplayCount == 0 || g_addPlaylist == nullptr) return;
-    auto* arr = reinterpret_cast<PlaylistArray*>(manager + kQuickplayPlaylists);
-    if ((arr->count & 0x7FFFFFFFu) != 0) return;
-    for (size_t i = 0; i < g_quickplayCount; ++i) {
-        g_addPlaylist(arr, &g_quickplayList[i]);
-    }
+    const auto* current = reinterpret_cast<const PlaylistArray*>(manager + kQuickplayPlaylists);
+    if ((current->count & 0x7FFFFFFFu) != 0) return;
+    const auto count = static_cast<uint32_t>(g_quickplayCount);
+    const PlaylistArray saved{ g_quickplayList, count, count };
+    g_setQuickplay(manager, &saved);
 }
 
 void Restore(uintptr_t manager) {
@@ -205,7 +204,7 @@ void InstallMatchmakingHandoff() {
         return;
     }
     g_transitionReturn = base + kTransitionReturnRva;
-    g_addPlaylist = reinterpret_cast<AddPlaylistFn>(base + kAddPlaylistRva);
+    g_setQuickplay = reinterpret_cast<SetQuickplayFn>(base + kSetQuickplayRva);
     memory.Read(kQuickplaySentinelRva, &g_quickplaySentinel, sizeof(g_quickplaySentinel));
     if (!Hook(base, kSetPlaylistRva, reinterpret_cast<void*>(&DetourSetPlaylist), reinterpret_cast<void**>(&g_setPlaylist)) ||
         !Hook(base, kSetPlaylistGuardedRva, reinterpret_cast<void*>(&DetourSetPlaylistGuarded), reinterpret_cast<void**>(&g_setPlaylistGuarded)) ||
