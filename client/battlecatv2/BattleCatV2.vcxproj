@@ -62,6 +62,7 @@
     <ClCompile Include="src\game\cert_bypass.cpp" />
     <ClCompile Include="src\game\collision_patch.cpp" />
     <ClCompile Include="src\game\matchmaking_handoff.cpp" />
+    <ClCompile Include="src\game\hud_pawn_guard.cpp" />
     <ClCompile Include="src\game\build_check.cpp" />
     <ClCompile Include="src\game\build_check_start.cpp" />
     <ClCompile Include="src\game\server_env.cpp" />
@@ -92,6 +93,7 @@
     <ClInclude Include="src\game\cert_bypass.h" />
     <ClInclude Include="src\game\collision_patch.h" />
     <ClInclude Include="src\game\matchmaking_handoff.h" />
+    <ClInclude Include="src\game\hud_pawn_guard.h" />
     <ClInclude Include="src\game\build_check.h" />
     <ClInclude Include="src\game\server_env.h" />
     <ClInclude Include="src\game\frontend_streaming.h" />

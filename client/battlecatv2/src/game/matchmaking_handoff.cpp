@@ -30,10 +30,14 @@ namespace {
 constexpr uint32_t kSetPlaylistRva = 0x1cf8220;      // sub_CD48220(manager, const Playlist*, bool)
 constexpr uint32_t kSetPlaylistGuardedRva = 0x1d8f010; // sub_CDDF010(manager, const Playlist*, bool, bool)
 constexpr uint32_t kUpdateRva = 0x1cfd660;           // sub_CD4D660(manager, ...), switch on +272
+constexpr uint32_t kPostMatchRva = 0x1cd2c20;       // sub_CD22C20(flow): decides myRejoinMatchmaking
 constexpr uint32_t kTransitionCallRva = 0xe48252;    // world transition: call sub_CDDF010(manager, null, 1, 0)
 constexpr uint32_t kTransitionReturnRva = kTransitionCallRva + 5;
 constexpr uint32_t kSelectedPlaylist = 296;
 constexpr uint32_t kState = 272;
+constexpr uint32_t kRequeuePending = 8384;          // byte: post-match requeue armed
+constexpr uint32_t kFlowMatchInfo = 80;             // post-match flow -> match info
+constexpr uint32_t kMatchPlaylist = 1984;           // match info -> playlist (same key as +296)
 constexpr int kStateJoiningMatch = 10;
 
 struct Playlist {
@@ -44,15 +48,19 @@ struct Playlist {
 using SetPlaylistFn = uint64_t(__fastcall*)(uintptr_t manager, const Playlist* playlist, bool notify);
 using SetPlaylistGuardedFn = uint64_t(__fastcall*)(uintptr_t manager, const Playlist* playlist, bool notify, bool force);
 using UpdateFn = uint64_t(__fastcall*)(uintptr_t manager, uintptr_t a2, uintptr_t a3);
+using PostMatchFn = char(__fastcall*)(uintptr_t flow);
 
 SetPlaylistFn g_setPlaylist = nullptr;
 SetPlaylistGuardedFn g_setPlaylistGuarded = nullptr;
 UpdateFn g_update = nullptr;
+PostMatchFn g_postMatch = nullptr;
 uintptr_t g_transitionReturn = 0;
 
 Playlist g_chosen;      // the last playlist the player (or their party) selected
 bool g_handoff = false; // a matchmade trip is in progress: keep g_chosen across world switches
 bool g_restoring = false;
+bool g_inTransition = false;
+Playlist g_matchPlaylist; // the playlist of the match that just ended (requeue fallback)
 
 Playlist ReadPlaylist(const Playlist* playlist) {
     __try {
@@ -65,15 +73,22 @@ Playlist ReadPlaylist(const Playlist* playlist) {
 uint64_t __fastcall DetourSetPlaylist(uintptr_t manager, const Playlist* playlist, bool notify) {
     if (!g_restoring) {
         g_chosen = ReadPlaylist(playlist);
-        if (g_chosen.Null()) g_handoff = false;
+        if (g_chosen.Null() && !g_inTransition) {
+            g_handoff = false;
+            g_matchPlaylist = {};
+        }
     }
     return g_setPlaylist(manager, playlist, notify);
 }
 
 uint64_t __fastcall DetourSetPlaylistGuarded(uintptr_t manager, const Playlist* playlist, bool notify, bool force) {
     // The world transition's own clear is not the player's choice; the handoff replaces it.
-    if (reinterpret_cast<uintptr_t>(_ReturnAddress()) == g_transitionReturn && g_handoff && ReadPlaylist(playlist).Null()) {
-        return 0;
+    if (reinterpret_cast<uintptr_t>(_ReturnAddress()) == g_transitionReturn && ReadPlaylist(playlist).Null()) {
+        if (g_handoff) return 0;
+        g_inTransition = true;
+        const uint64_t result = g_setPlaylistGuarded(manager, playlist, notify, force);
+        g_inTransition = false;
+        return result;
     }
     return g_setPlaylistGuarded(manager, playlist, notify, force);
 }
@@ -84,6 +99,12 @@ void Restore(uintptr_t manager) {
         const Playlist selected = *reinterpret_cast<const Playlist*>(manager + kSelectedPlaylist);
         if (state == kStateJoiningMatch && !selected.Null()) {
             g_chosen = selected;
+            g_handoff = true;
+        }
+        // Joined without queueing ourselves (a friend's match, a direct join): requeue into the
+        // playlist the match was played on.
+        if (!g_handoff && selected.Null() && !g_matchPlaylist.Null() && *reinterpret_cast<const uint8_t*>(manager + kRequeuePending) != 0) {
+            g_chosen = g_matchPlaylist;
             g_handoff = true;
         }
         if (g_handoff && selected.Null() && !g_chosen.Null()) {
@@ -99,6 +120,16 @@ void Restore(uintptr_t manager) {
 uint64_t __fastcall DetourUpdate(uintptr_t manager, uintptr_t a2, uintptr_t a3) {
     if (manager) Restore(manager);
     return g_update(manager, a2, a3);
+}
+
+char __fastcall DetourPostMatch(uintptr_t flow) {
+    __try {
+        const uintptr_t info = flow ? *reinterpret_cast<const uintptr_t*>(flow + kFlowMatchInfo) : 0;
+        g_matchPlaylist = info ? *reinterpret_cast<const Playlist*>(info + kMatchPlaylist) : Playlist{};
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_matchPlaylist = {};
+    }
+    return g_postMatch(flow);
 }
 
 bool Hook(uintptr_t base, uint32_t rva, void* detour, void** original) {
@@ -125,7 +156,8 @@ void InstallMatchmakingHandoff() {
     g_transitionReturn = base + kTransitionReturnRva;
     if (!Hook(base, kSetPlaylistRva, reinterpret_cast<void*>(&DetourSetPlaylist), reinterpret_cast<void**>(&g_setPlaylist)) ||
         !Hook(base, kSetPlaylistGuardedRva, reinterpret_cast<void*>(&DetourSetPlaylistGuarded), reinterpret_cast<void**>(&g_setPlaylistGuarded)) ||
-        !Hook(base, kUpdateRva, reinterpret_cast<void*>(&DetourUpdate), reinterpret_cast<void**>(&g_update))) {
+        !Hook(base, kUpdateRva, reinterpret_cast<void*>(&DetourUpdate), reinterpret_cast<void**>(&g_update)) ||
+        !Hook(base, kPostMatchRva, reinterpret_cast<void*>(&DetourPostMatch), reinterpret_cast<void**>(&g_postMatch))) {
         Log::Message(Log::Level::Warn, "Matchmaking", "%s", BC_XOR("Could not turn on the matchmaking handoff (hook failed)").c_str());
         return;
     }
