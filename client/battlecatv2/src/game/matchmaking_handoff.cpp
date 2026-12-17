@@ -33,34 +33,50 @@ constexpr uint32_t kUpdateRva = 0x1cfd660;           // sub_CD4D660(manager, ...
 constexpr uint32_t kPostMatchRva = 0x1cd2c20;       // sub_CD22C20(flow): decides myRejoinMatchmaking
 constexpr uint32_t kTransitionCallRva = 0xe48252;    // world transition: call sub_CDDF010(manager, null, 1, 0)
 constexpr uint32_t kTransitionReturnRva = kTransitionCallRva + 5;
+constexpr uint32_t kQuickplaySentinelRva = 0x755bb80; // qword_7FF7325ABB80: Quickplay sentinel playlist GUID
+constexpr uint32_t kAddPlaylistRva = 0x11d9a0;       // sub_7FF72B16D9A0(array*, const Playlist*)
 constexpr uint32_t kSelectedPlaylist = 296;
 constexpr uint32_t kState = 272;
+constexpr uint32_t kQuickplayPlaylists = 8320;       // 0x2080: { Playlist* data; uint32_t count; uint32_t capacity; }
 constexpr uint32_t kRequeuePending = 8384;          // byte: post-match requeue armed
 constexpr uint32_t kFlowMatchInfo = 80;             // post-match flow -> match info
 constexpr uint32_t kMatchPlaylist = 1984;           // match info -> playlist (same key as +296)
 constexpr int kStateJoiningMatch = 10;
+constexpr size_t kMaxQuickplayPlaylists = 64;
 
 struct Playlist {
     uint64_t low = 0, high = 0;
     bool Null() const { return low == 0 && high == 0; }
+    bool operator==(const Playlist& other) const { return low == other.low && high == other.high; }
+};
+
+struct PlaylistArray {
+    Playlist* data;
+    uint32_t count;
+    uint32_t capacity;
 };
 
 using SetPlaylistFn = uint64_t(__fastcall*)(uintptr_t manager, const Playlist* playlist, bool notify);
 using SetPlaylistGuardedFn = uint64_t(__fastcall*)(uintptr_t manager, const Playlist* playlist, bool notify, bool force);
 using UpdateFn = uint64_t(__fastcall*)(uintptr_t manager, uintptr_t a2, uintptr_t a3);
 using PostMatchFn = char(__fastcall*)(uintptr_t flow);
+using AddPlaylistFn = void(__fastcall*)(void* array, const Playlist* item);
 
 SetPlaylistFn g_setPlaylist = nullptr;
 SetPlaylistGuardedFn g_setPlaylistGuarded = nullptr;
 UpdateFn g_update = nullptr;
 PostMatchFn g_postMatch = nullptr;
+AddPlaylistFn g_addPlaylist = nullptr;
 uintptr_t g_transitionReturn = 0;
+Playlist g_quickplaySentinel;
 
 Playlist g_chosen;      // the last playlist the player (or their party) selected
 bool g_handoff = false; // a matchmade trip is in progress: keep g_chosen across world switches
 bool g_restoring = false;
 bool g_inTransition = false;
 Playlist g_matchPlaylist; // the playlist of the match that just ended (requeue fallback)
+Playlist g_quickplayList[kMaxQuickplayPlaylists]{};
+size_t g_quickplayCount = 0;
 
 Playlist ReadPlaylist(const Playlist* playlist) {
     __try {
@@ -76,6 +92,7 @@ uint64_t __fastcall DetourSetPlaylist(uintptr_t manager, const Playlist* playlis
         if (g_chosen.Null() && !g_inTransition) {
             g_handoff = false;
             g_matchPlaylist = {};
+            g_quickplayCount = 0;
         }
     }
     return g_setPlaylist(manager, playlist, notify);
@@ -93,10 +110,33 @@ uint64_t __fastcall DetourSetPlaylistGuarded(uintptr_t manager, const Playlist* 
     return g_setPlaylistGuarded(manager, playlist, notify, force);
 }
 
+void SnapshotQuickplay(uintptr_t manager) {
+    const auto* arr = reinterpret_cast<const PlaylistArray*>(manager + kQuickplayPlaylists);
+    const uint32_t count = arr->count & 0x7FFFFFFFu;
+    if (count == 0 || arr->data == nullptr) return;
+    const size_t n = count < kMaxQuickplayPlaylists ? count : kMaxQuickplayPlaylists;
+    for (size_t i = 0; i < n; ++i) {
+        g_quickplayList[i] = arr->data[i];
+    }
+    g_quickplayCount = n;
+}
+
+void RestoreQuickplay(uintptr_t manager) {
+    if (g_quickplayCount == 0 || g_addPlaylist == nullptr) return;
+    auto* arr = reinterpret_cast<PlaylistArray*>(manager + kQuickplayPlaylists);
+    if ((arr->count & 0x7FFFFFFFu) != 0) return;
+    for (size_t i = 0; i < g_quickplayCount; ++i) {
+        g_addPlaylist(arr, &g_quickplayList[i]);
+    }
+}
+
 void Restore(uintptr_t manager) {
     __try {
         const int state = *reinterpret_cast<const int*>(manager + kState);
         const Playlist selected = *reinterpret_cast<const Playlist*>(manager + kSelectedPlaylist);
+        if (!g_quickplaySentinel.Null() && selected == g_quickplaySentinel) {
+            SnapshotQuickplay(manager);
+        }
         if (state == kStateJoiningMatch && !selected.Null()) {
             g_chosen = selected;
             g_handoff = true;
@@ -107,10 +147,21 @@ void Restore(uintptr_t manager) {
             g_chosen = g_matchPlaylist;
             g_handoff = true;
         }
-        if (g_handoff && selected.Null() && !g_chosen.Null()) {
-            g_restoring = true;
-            g_setPlaylist(manager, &g_chosen, false);
-            g_restoring = false;
+        if (g_handoff && !g_chosen.Null()) {
+            const bool isQuickplay = !g_quickplaySentinel.Null() && g_chosen == g_quickplaySentinel;
+            if (isQuickplay) {
+                if (g_quickplayCount > 0) {
+                    RestoreQuickplay(manager);
+                } else if (!g_matchPlaylist.Null()) {
+                    // Never allow Quickplay to start with an empty playlist vector.
+                    g_chosen = g_matchPlaylist;
+                }
+            }
+            if (selected.Null()) {
+                g_restoring = true;
+                g_setPlaylist(manager, &g_chosen, false);
+                g_restoring = false;
+            }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_restoring = false;
@@ -154,6 +205,8 @@ void InstallMatchmakingHandoff() {
         return;
     }
     g_transitionReturn = base + kTransitionReturnRva;
+    g_addPlaylist = reinterpret_cast<AddPlaylistFn>(base + kAddPlaylistRva);
+    memory.Read(kQuickplaySentinelRva, &g_quickplaySentinel, sizeof(g_quickplaySentinel));
     if (!Hook(base, kSetPlaylistRva, reinterpret_cast<void*>(&DetourSetPlaylist), reinterpret_cast<void**>(&g_setPlaylist)) ||
         !Hook(base, kSetPlaylistGuardedRva, reinterpret_cast<void*>(&DetourSetPlaylistGuarded), reinterpret_cast<void**>(&g_setPlaylistGuarded)) ||
         !Hook(base, kUpdateRva, reinterpret_cast<void*>(&DetourUpdate), reinterpret_cast<void**>(&g_update)) ||
