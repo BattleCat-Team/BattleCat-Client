@@ -29,7 +29,12 @@ const ui = {
   settingsDialog: element("settings-dialog"),
   multiple: element("multiple"),
   settingsNotice: element("settings-notice"),
+  usernameDialog: element("username-dialog"),
+  usernameForm: element("username-form"),
+  usernameNotice: element("username-notice"),
 };
+
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 const MODES = { open: "Free profiles", accounts: "Account required", discord: "Discord required" };
 
@@ -38,11 +43,42 @@ const probes = new Map();
 let starting = false;
 let running = 0;
 let checked = null;
+let update = { state: "checking" };
 
 function say(target, text, error = false) {
+  const appearing = !target.textContent && text;
   target.textContent = text ?? "";
   target.classList.toggle("error", error);
+  if (appearing && !calm.matches) {
+    target.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "ease-out" });
+  }
 }
+
+function show(dialog) {
+  dialog.classList.remove("closing");
+  dialog.showModal();
+}
+
+function dismiss(dialog) {
+  if (!dialog.open || dialog.classList.contains("closing")) return;
+  if (calm.matches) { dialog.close(); return; }
+  dialog.classList.add("closing");
+  setTimeout(() => {
+    dialog.classList.remove("closing");
+    dialog.close();
+  }, 160);
+}
+
+document.querySelectorAll("dialog").forEach((dialog) => {
+  dialog.addEventListener("cancel", (event) => { event.preventDefault(); dismiss(dialog); });
+  dialog.querySelector(".dialog-head").addEventListener("submit", (event) => { event.preventDefault(); dismiss(dialog); });
+  dialog.addEventListener("mousedown", (event) => {
+    if (event.target !== dialog) return;
+    const box = dialog.getBoundingClientRect();
+    const inside = event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+    if (!inside) dismiss(dialog);
+  });
+});
 
 function clone(template) {
   return element(template).content.cloneNode(true);
@@ -70,37 +106,75 @@ function describe(entry) {
   return ["online", MODES[entry.probe.mode]];
 }
 
+const items = new Map();
+
 function renderList() {
-  ui.servers.replaceChildren(...overview.servers.map(({ name, address }) => {
+  const known = new Set(overview.servers.map(({ address }) => address));
+  for (const [address, item] of items) {
+    if (!known.has(address)) { item.remove(); items.delete(address); }
+  }
+  overview.servers.forEach(({ name, address }, index) => {
+    let item = items.get(address);
+    if (!item) {
+      item = document.createElement("li");
+      item.setAttribute("role", "option");
+      item.innerHTML = '<span class="name"></span><span class="meta"><span class="dot"></span><span></span></span>';
+      item.addEventListener("click", () => select(address));
+      items.set(address, item);
+    }
     const [state, meta] = describe(probes.get(address));
-    const item = document.createElement("li");
-    item.setAttribute("role", "option");
     item.setAttribute("aria-selected", String(address === overview.selected));
-    const dot = document.createElement("span");
-    dot.className = "dot";
-    dot.dataset.state = state;
-    const title = document.createElement("span");
-    title.className = "name";
-    title.textContent = name;
-    const detail = document.createElement("span");
-    detail.className = "meta";
-    detail.append(dot, meta);
-    item.append(title, detail);
-    item.addEventListener("click", () => select(address));
-    return item;
-  }));
+    item.querySelector(".name").textContent = name;
+    item.querySelector(".dot").dataset.state = state;
+    item.querySelector(".meta > span:last-child").textContent = meta;
+    if (ui.servers.children[index] !== item) ui.servers.insertBefore(item, ui.servers.children[index] ?? null);
+  });
 }
+
+let slot = null;
+let shown = null;
+
+function detail(list, label, value) {
+  if (!value) return;
+  const term = document.createElement("dt");
+  term.textContent = label;
+  const description = document.createElement("dd");
+  description.textContent = value;
+  list.append(term, description);
+  return description;
+}
+
+const clientRelease = () => update.version ? `Release ${update.version}` : "Unknown";
 
 function renderView() {
   const server = selected();
   const entry = probes.get(server.address);
+  const [state, meta] = describe(entry);
   const head = clone("server-head");
   part(head, "field", "name").textContent = server.name;
   part(head, "field", "address").textContent = server.address.replace(/^https:\/\//, "");
+  part(head, "field", "status").dataset.state = state;
+  part(head, "field", "status").querySelector(".dot").dataset.state = state;
+  const status = state === "online" ? "Online" : meta;
+  part(head, "field", "status-text").textContent = status;
   part(head, "action", "settings").addEventListener("click", openServerSettings);
-  ui.view.replaceChildren(head);
+  const body = clone("server-body");
+  slot = part(body, "field", "account");
+  const details = part(body, "field", "details");
+  detail(details, "Status", status);
+  detail(details, "Address", server.address.replace(/^https:\/\//, ""));
+  if (entry?.probe) {
+    detail(details, "Access", MODES[entry.probe.mode]);
+    if (entry.probe.mode === "accounts") detail(details, "Registration", entry.probe.registration ? "Open" : "Closed");
+    detail(details, "Game version", entry.probe.supported ? "Supported" : "Not supported");
+  }
+  detail(details, "Client", clientRelease()).id = "client-release";
+  detail(details, "Launcher", overview.version);
+  ui.view.replaceChildren(head, body);
+  ui.view.classList.toggle("enter", shown !== server.address);
+  shown = server.address;
   if (!entry || entry.checking) {
-    ui.view.append(clone("checking-view"));
+    slot.append(clone("checking-view"));
   } else if (entry.failure) {
     renderFailure(server.address, entry.failure);
   } else if (entry.probe.mode === "open") {
@@ -116,7 +190,7 @@ function renderView() {
     const warning = document.createElement("p");
     warning.className = "error";
     warning.textContent = "This server does not support your game version.";
-    ui.view.append(warning);
+    slot.append(warning);
   }
   updatePlay();
 }
@@ -133,7 +207,7 @@ function renderFailure(address, failure) {
     overview = await invoke("trust_again", { address });
     await probeServer(address);
   });
-  ui.view.append(view);
+  slot.append(view);
 }
 
 function renderPlayerName() {
@@ -149,51 +223,82 @@ function renderPlayerName() {
       say(ui.notice, failure.message, true);
     }
   });
-  ui.view.append(view);
+  slot.append(view);
 }
 
 function renderSignedIn(probe) {
   const view = clone("signed-in-view");
   part(view, "field", "user").textContent = probe.user;
+  part(view, "field", "initial").textContent = probe.user.slice(0, 1).toUpperCase();
+  part(view, "field", "kind").textContent = probe.mode === "discord" ? "Discord account" : "BattleCat account";
   part(view, "action", "sign-out").addEventListener("click", async () => {
     try { await invoke("sign_out"); } catch (failure) { say(ui.notice, failure.message, true); return; }
     await probeServer(overview.selected);
   });
   const changes = probe.mode === "discord" ? probe.usernameChanges : null;
-  if (changes && changes.remaining > 0) {
-    const editButton = part(view, "action", "edit-username");
-    const form = part(view, "form", "username");
-    const cancelButton = part(view, "action", "cancel-username");
-    editButton.hidden = false;
-    editButton.addEventListener("click", () => {
-      form.elements.username.value = probe.user;
-      form.hidden = false;
-      editButton.hidden = true;
-      say(ui.notice, "");
-      form.elements.username.focus();
-      form.elements.username.select();
-    });
-    cancelButton.addEventListener("click", () => {
-      form.hidden = true;
-      editButton.hidden = false;
-      say(ui.notice, "");
-    });
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const nextName = form.elements.username.value.trim();
-      try {
-        const updated = await busy(form, () => invoke("change_username", { username: nextName }));
-        probes.set(updated.address, { probe: updated });
-        say(ui.notice, "Your username was changed.");
-        renderList();
-        renderView();
-      } catch (failure) {
-        say(ui.notice, failure.message, true);
-      }
-    });
+  if (changes && changes.max > 0) {
+    part(view, "field", "changes").hidden = false;
+    part(view, "field", "changes-left").textContent = changes.remaining === 0 ? "No changes left"
+      : changes.remaining === 1 ? "1 change left" : `${changes.remaining} of ${changes.max} changes left`;
+    const pips = part(view, "field", "pips");
+    for (let index = 0; index < changes.max; index += 1) {
+      const pip = document.createElement("span");
+      pip.classList.toggle("used", index < changes.used);
+      pips.append(pip);
+    }
+    const edit = part(view, "action", "edit-username");
+    edit.disabled = changes.remaining === 0;
+    edit.addEventListener("click", () => openUsernameDialog(probe));
   }
-  ui.view.append(view);
+  slot.append(view);
 }
+
+const USERNAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{2,23}$/;
+let renaming = null;
+
+function openUsernameDialog(probe) {
+  renaming = probe;
+  const { remaining } = probe.usernameChanges;
+  const form = ui.usernameForm;
+  form.reset();
+  form.elements.username.value = probe.user;
+  element("username-limit").textContent = remaining === 1 ? "You can change your username 1 more time."
+    : `You can change your username ${remaining} more times.`;
+  element("username-last").hidden = remaining !== 1;
+  checkUsername();
+  say(ui.usernameNotice, "");
+  show(ui.usernameDialog);
+  form.elements.username.select();
+}
+
+function checkUsername() {
+  const value = ui.usernameForm.elements.username.value.trim();
+  const hint = element("username-hint");
+  const valid = USERNAME.test(value);
+  const changed = value !== renaming?.user;
+  hint.classList.toggle("error", value.length > 0 && !valid);
+  hint.textContent = value.length > 0 && !valid ? "Use 3–24 letters, numbers, dots, hyphens or underscores, starting with a letter or number."
+    : "3–24 letters, numbers, dots, hyphens or underscores.";
+  element("username-save").disabled = !valid || !changed;
+}
+
+ui.usernameForm.elements.username.addEventListener("input", checkUsername);
+part(ui.usernameForm, "action", "cancel").addEventListener("click", () => dismiss(ui.usernameDialog));
+ui.usernameForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const username = ui.usernameForm.elements.username.value.trim();
+  try {
+    const updated = await busy(ui.usernameForm, () => invoke("change_username", { username }));
+    probes.set(updated.address, { probe: updated });
+    dismiss(ui.usernameDialog);
+    say(ui.notice, `Your username is now ${updated.user}.`);
+    renderList();
+    renderView();
+  } catch (failure) {
+    say(ui.usernameNotice, failure.message, true);
+    checkUsername();
+  }
+});
 
 function renderDiscordSignIn() {
   const view = clone("discord-view");
@@ -214,7 +319,7 @@ function renderDiscordSignIn() {
       button.textContent = "Sign in with Discord";
     }
   });
-  ui.view.append(view);
+  slot.append(view);
 }
 
 function renderAccountForm(probe) {
@@ -252,18 +357,19 @@ function renderAccountForm(probe) {
       repeat.value = "";
     }
   });
-  ui.view.append(view);
+  slot.append(view);
 }
 
 function updatePlay() {
   const probe = probes.get(overview.selected)?.probe;
   const ready = probe !== undefined && probe.supported && (probe.mode === "open" || probe.user);
   const playing = running > 0 && !overview.multipleInstances;
-  ui.play.disabled = !ready || starting || playing;
+  const updating = ["checking", "downloading", "installing", "restarting"].includes(update.state);
+  ui.play.disabled = !ready || starting || playing || updating;
   ui.social.disabled = !probe || (probe.mode !== "open" && !probe.user);
   if (ui.social.disabled || socialAddress !== overview.selected) ui.social.textContent = "Social";
-  ui.play.dataset.state = starting ? "starting" : playing ? "playing" : "ready";
-  ui.playLabel.textContent = starting ? "Starting…" : playing ? "Playing" : "Play";
+  ui.play.dataset.state = starting || updating ? "starting" : playing ? "playing" : "ready";
+  ui.playLabel.textContent = update.state === "checking" ? "Checking…" : updating ? "Updating…" : starting ? "Starting…" : playing ? "Playing" : "Play";
   ui.running.hidden = !(running > 0 && overview.multipleInstances);
   ui.running.textContent = running === 1 ? "1 game running" : `${running} games running`;
 }
@@ -385,7 +491,7 @@ ui.social.addEventListener("click", () => {
   ui.socialResults.hidden = true;
   ui.socialState.replaceChildren();
   say(ui.socialNotice, "");
-  ui.socialDialog.showModal();
+  show(ui.socialDialog);
   void pollSocial(true);
   socialTimer = setInterval(() => void pollSocial(false), 3000);
 });
@@ -452,7 +558,7 @@ element("add").addEventListener("click", () => {
   ui.confirm.hidden = true;
   checked = null;
   say(ui.addNotice, "");
-  ui.addDialog.showModal();
+  show(ui.addDialog);
 });
 
 ui.check.elements.address.addEventListener("input", () => {
@@ -489,7 +595,7 @@ ui.confirm.addEventListener("submit", async (event) => {
     return;
   }
   probes.set(checked.address, { probe: checked });
-  ui.addDialog.close();
+  dismiss(ui.addDialog);
   say(ui.notice, "");
   renderList();
   renderView();
@@ -499,7 +605,7 @@ element("settings").addEventListener("click", () => {
   ui.multiple.checked = overview.multipleInstances;
   element("version").textContent = overview.version;
   say(ui.settingsNotice, "");
-  ui.settingsDialog.showModal();
+  show(ui.settingsDialog);
 });
 
 ui.multiple.addEventListener("change", async () => {
@@ -521,7 +627,7 @@ function openServerSettings() {
   ui.remove.textContent = "Remove server";
   ui.remove.disabled = overview.servers.length < 2;
   say(ui.serverNotice, "");
-  ui.serverDialog.showModal();
+  show(ui.serverDialog);
 }
 
 ui.rename.addEventListener("submit", async (event) => {
@@ -532,7 +638,7 @@ ui.rename.addEventListener("submit", async (event) => {
     say(ui.serverNotice, failure.message, true);
     return;
   }
-  ui.serverDialog.close();
+  dismiss(ui.serverDialog);
   renderList();
   renderView();
 });
@@ -550,7 +656,7 @@ ui.remove.addEventListener("click", async () => {
     return;
   }
   probes.delete(address);
-  ui.serverDialog.close();
+  dismiss(ui.serverDialog);
   renderList();
   renderView();
   if (!probes.get(overview.selected)?.probe) await probeServer(overview.selected);
@@ -581,6 +687,82 @@ ui.play.addEventListener("click", async () => {
   updatePlay();
 });
 
+const MB = (bytes) => (bytes / 1048576).toFixed(1);
+
+const strip = {
+  root: element("update"),
+  title: element("update-title"),
+  message: element("update-message"),
+  progress: element("update-progress"),
+  log: element("update-log"),
+  retry: element("update-retry"),
+  close: element("update-close"),
+};
+let stripTimer;
+
+function showStrip(kind, title, message = "", { progress = null, actions = false, close = false } = {}) {
+  clearTimeout(stripTimer);
+  const appearing = strip.root.hidden;
+  strip.root.hidden = false;
+  strip.root.dataset.kind = kind;
+  strip.root.title = "";
+  strip.title.textContent = title;
+  strip.message.textContent = message;
+  strip.progress.hidden = progress === null;
+  strip.progress.classList.toggle("indeterminate", progress === true);
+  if (typeof progress === "number") strip.progress.firstElementChild.style.width = `${Math.round(progress * 100)}%`;
+  strip.log.hidden = !actions;
+  strip.retry.hidden = !actions;
+  strip.close.hidden = !close;
+  if (appearing && !calm.matches) {
+    strip.root.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
+  }
+}
+
+function hideStrip() {
+  clearTimeout(stripTimer);
+  strip.root.hidden = true;
+}
+
+function showUpdate(status) {
+  update = status;
+  const version = element("client-version");
+  if (version) version.textContent = status.version ? `client ${status.version}` : "";
+  const release = element("client-release");
+  if (release) release.textContent = clientRelease();
+  switch (status.state) {
+    case "checking": hideStrip(); break;
+    case "downloading":
+      showStrip("busy", `Downloading update ${status.version}`, `${MB(status.received)} of ${MB(status.total)} MB`,
+        { progress: status.total ? status.received / status.total : true });
+      break;
+    case "installing": showStrip("busy", `Installing update ${status.version}`, "Replacing the client files…", { progress: true }); break;
+    case "restarting": showStrip("busy", `Update ${status.version} installed`, "Restarting the launcher…", { progress: true }); break;
+    case "failed":
+      showStrip("error", "Update failed", status.version ? `${status.message} You can still play with release ${status.version}.` : status.message,
+        { actions: true, close: true });
+      strip.root.title = status.detail || "";
+      break;
+    case "ready":
+      if (status.updated) {
+        showStrip("done", `Updated to release ${status.version}`, "You have the newest BattleCat files.", { close: true });
+        stripTimer = setTimeout(hideStrip, 5000);
+      } else {
+        hideStrip();
+      }
+      break;
+  }
+  if (overview) updatePlay();
+}
+
+strip.close.addEventListener("click", hideStrip);
+strip.retry.addEventListener("click", () => invoke("retry_update"));
+strip.log.addEventListener("click", async () => {
+  try { await invoke("open_logs"); } catch (failure) { say(ui.notice, failure.message, true); }
+});
+
+listen("update", ({ payload }) => showUpdate(payload));
+
 listen("games", ({ payload }) => {
   running = payload;
   updatePlay();
@@ -590,6 +772,7 @@ document.addEventListener("contextmenu", (event) => event.preventDefault());
 
 (async () => {
   overview = await invoke("overview");
+  showUpdate(await invoke("update_status"));
   renderList();
   renderView();
   await Promise.all(overview.servers.map(({ address }) => probeServer(address)));

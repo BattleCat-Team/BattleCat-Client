@@ -144,7 +144,7 @@ fn write_http(stream: &mut impl Write, status: &str, body: &str) {
 }
 
 #[cfg(windows)]
-fn open_browser(url: &str) -> anyhow::Result<()> {
+pub(crate) fn open_browser(url: &str) -> anyhow::Result<()> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::UI::Shell::ShellExecuteW;
@@ -158,7 +158,7 @@ fn open_browser(url: &str) -> anyhow::Result<()> {
 }
 
 #[cfg(not(windows))]
-fn open_browser(url: &str) -> anyhow::Result<()> {
+pub(crate) fn open_browser(url: &str) -> anyhow::Result<()> {
     std::process::Command::new("xdg-open")
         .arg(url)
         .stdin(std::process::Stdio::null())

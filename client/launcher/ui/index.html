@@ -13,6 +13,15 @@
   </svg>
 
   <aside class="sidebar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path fill-rule="evenodd" d="M5 3.5 L12 10 H20 L27 3.5 V18 C27 24.6 22 29 16 29 C10 29 5 24.6 5 18 Z M9.5 16 L14 17.6 V19.4 L9.5 17.8 Z M22.5 16 L18 17.6 V19.4 L22.5 17.8 Z"/>
+      </svg>
+      <div class="brand-name">
+        <strong>BattleCat</strong>
+        <span>Community launcher</span>
+      </div>
+    </div>
     <h3>Servers</h3>
     <ul id="servers" class="servers" role="listbox" aria-label="Servers"></ul>
     <div class="sidebar-actions">
@@ -28,6 +37,18 @@
 
   <main class="content">
     <section id="view" class="view" aria-live="polite"></section>
+    <div id="update" class="update" role="status" hidden>
+      <div class="update-text">
+        <strong id="update-title"></strong>
+        <span id="update-message"></span>
+      </div>
+      <div class="progress" id="update-progress" hidden><span></span></div>
+      <div class="update-actions">
+        <button type="button" class="ghost small" id="update-log" hidden>Open log folder</button>
+        <button type="button" class="small" id="update-retry" hidden>Try again</button>
+        <button type="button" class="icon" id="update-close" aria-label="Dismiss" hidden>&times;</button>
+      </div>
+    </div>
     <footer class="bar">
       <p id="notice" role="status"></p>
       <span id="running" class="running" hidden></span>
@@ -107,6 +128,26 @@
     <p id="server-notice" class="notice" role="status"></p>
   </dialog>
 
+  <dialog id="username-dialog">
+    <form method="dialog" class="dialog-head">
+      <h2>Change username</h2>
+      <button class="icon" aria-label="Close">&times;</button>
+    </form>
+    <form id="username-form" class="stack">
+      <p class="muted" id="username-limit"></p>
+      <label>New username
+        <input name="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,23}" autocomplete="off" spellcheck="false">
+      </label>
+      <p class="hint" id="username-hint">3–24 letters, numbers, dots, hyphens or underscores.</p>
+      <p class="caution" id="username-last" hidden>This is your last change. After it, your username stays as it is.</p>
+      <div class="actions">
+        <button type="button" data-action="cancel">Cancel</button>
+        <button type="submit" class="primary" id="username-save" disabled>Change username</button>
+      </div>
+    </form>
+    <p id="username-notice" class="notice" role="status"></p>
+  </dialog>
+
   <dialog id="settings-dialog">
     <form method="dialog" class="dialog-head">
       <h2>Settings</h2>
@@ -120,14 +161,15 @@
       <input id="multiple" type="checkbox" role="switch">
     </label>
     <p id="settings-notice" class="notice" role="status"></p>
-    <p class="version">BattleCat Launcher <span id="version"></span></p>
+    <p class="version">BattleCat Launcher <span id="version"></span> <span id="client-version"></span></p>
   </dialog>
 
   <template id="server-head">
-    <header class="server-head">
-      <div>
+    <header class="hero">
+      <div class="hero-text">
+        <span class="status" data-field="status"><span class="dot"></span><span data-field="status-text"></span></span>
         <h1 data-field="name"></h1>
-        <p class="muted" data-field="address"></p>
+        <p class="muted"><span class="label">Server address</span><span class="value" data-field="address"></span></p>
       </div>
       <button class="icon" type="button" data-action="settings" title="Server settings" aria-label="Server settings">
         <svg aria-hidden="true"><use href="#gear"/></svg>
@@ -135,8 +177,24 @@
     </header>
   </template>
 
+  <template id="server-body">
+    <div class="panels">
+      <section class="panel">
+        <h3>Account</h3>
+        <div data-field="account"></div>
+      </section>
+      <section class="panel">
+        <h3>Details</h3>
+        <dl class="details" data-field="details"></dl>
+      </section>
+    </div>
+  </template>
+
   <template id="checking-view">
-    <p class="muted">Connecting…</p>
+    <div class="skeleton" aria-label="Connecting">
+      <span class="skeleton-line wide"></span>
+      <span class="skeleton-line"></span>
+    </div>
   </template>
 
   <template id="offline-view">
@@ -177,21 +235,22 @@
   </template>
 
   <template id="signed-in-view">
-    <p>Signed in as <strong data-field="user"></strong></p>
-    <div class="actions signed-in-actions">
-      <button type="button" class="small" data-action="edit-username" hidden>Change username</button>
-      <button type="button" class="link" data-action="sign-out">Sign out</button>
-    </div>
-    <form class="stack narrow username-form" data-form="username" hidden>
-      <label>New BattleCat username
-        <input name="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,23}" autocomplete="off" spellcheck="false">
-      </label>
-      <p class="muted">3–24 letters, numbers, dots, hyphens or underscores.</p>
-      <div class="actions">
-        <button type="submit" class="primary small">Save</button>
-        <button type="button" class="small" data-action="cancel-username">Cancel</button>
+    <div class="identity">
+      <span class="avatar" data-field="initial" aria-hidden="true"></span>
+      <div class="identity-text">
+        <strong data-field="user"></strong>
+        <span class="muted" data-field="kind"></span>
       </div>
-    </form>
+      <button type="button" class="ghost small" data-action="sign-out">Sign out</button>
+    </div>
+    <div class="changes" data-field="changes" hidden>
+      <div class="changes-text">
+        <span>Username changes</span>
+        <span class="muted" data-field="changes-left"></span>
+      </div>
+      <span class="pips" data-field="pips" aria-hidden="true"></span>
+      <button type="button" class="small" data-action="edit-username">Change</button>
+    </div>
   </template>
 </body>
 </html>

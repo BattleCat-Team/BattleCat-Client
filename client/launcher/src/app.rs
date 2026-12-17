@@ -11,6 +11,7 @@ use crate::play::{self, stored_session, stored_user, version_allowed};
 use crate::servers::Server;
 use crate::settings::{self, Settings};
 use crate::trust::Identity;
+use crate::update::{self, Status};
 use crate::{discord, log, sessions};
 
 struct App {
@@ -18,6 +19,7 @@ struct App {
     player: Option<String>,
     running: Mutex<Vec<String>>,
     checked: Mutex<HashMap<String, Identity>>,
+    update: Mutex<Status>,
 }
 
 impl App {
@@ -358,7 +360,62 @@ async fn social(app: State<'_, App>, action: String, value: String) -> Reply<ser
 }
 
 #[tauri::command]
+fn update_status(app: State<'_, App>) -> Status {
+    app.update.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn retry_update(handle: AppHandle, app: State<'_, App>) {
+    if !app.update.lock().unwrap().busy() {
+        start_update(handle);
+    }
+}
+
+#[tauri::command]
+fn open_logs() -> Reply<()> {
+    crate::discord::open_browser(&settings::directory().to_string_lossy()).map_err(|_| anyhow::anyhow!("The log folder could not be opened."))?;
+    Ok(())
+}
+
+fn report_update(handle: &AppHandle, status: Status) {
+    *handle.state::<App>().update.lock().unwrap() = status.clone();
+    let _ = handle.emit("update", status);
+}
+
+fn start_update(handle: AppHandle) {
+    report_update(&handle, Status::Checking);
+    tauri::async_runtime::spawn(async move {
+        let progress = handle.clone();
+        let task = tauri::async_runtime::spawn(async move { update::run(|status| report_update(&progress, status)).await });
+        let (status, restart) = match task.await {
+            Ok(result) => result,
+            Err(error) => {
+                log::write(format!("The update stopped unexpectedly: {error}"));
+                let version = update::installed_version(&crate::game::launcher_directory());
+                (Status::Failed { version, message: "The update stopped unexpectedly. Try again, or send launcher.log to the BattleCat team.".into(),
+                    detail: error.to_string() }, false)
+            }
+        };
+        if restart {
+            report_update(&handle, status);
+            if update::relaunch() {
+                handle.exit(0);
+                return;
+            }
+            let version = update::installed_version(&crate::game::launcher_directory());
+            report_update(&handle, Status::Failed { version, message: "The update is installed, but the launcher could not restart. Close it and start it again.".into(),
+                detail: String::new() });
+            return;
+        }
+        report_update(&handle, status);
+    });
+}
+
+#[tauri::command]
 async fn play(handle: AppHandle, app: State<'_, App>) -> Reply<()> {
+    if app.update.lock().unwrap().busy() {
+        return Err(anyhow::anyhow!("Wait until the update has finished.").into());
+    }
     let settings = app.settings();
     let player = app.player.clone().unwrap_or_else(|| settings.player_name.clone());
     let (start, identity) = play::prepare(&settings, &player).await?;
@@ -417,6 +474,13 @@ pub fn run() {
     log::write(concat!("BattleCat Launcher ", env!("CARGO_PKG_VERSION")));
     let options = Options::parse(std::env::args().skip(1));
     if options.play {
+        let (status, restart) = tauri::async_runtime::block_on(update::run(|_| {}));
+        if restart && update::relaunch() {
+            return;
+        }
+        if let Status::Failed { message, .. } = status {
+            log::write(format!("Starting without the update: {message}"));
+        }
         if let Err(error) = play::headless(options.player) {
             log::write(format!("Start failed: {error:#}"));
             std::process::exit(1);
@@ -424,11 +488,15 @@ pub fn run() {
         return;
     }
     let app = App { settings: Mutex::new(settings::load()), player: options.player, running: Mutex::new(Vec::new()),
-        checked: Mutex::new(HashMap::new()) };
+        checked: Mutex::new(HashMap::new()), update: Mutex::new(Status::Checking) };
     let built = tauri::Builder::default()
         .manage(app)
+        .setup(|tauri| {
+            start_update(tauri.handle().clone());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![overview, select_server, check_address, add_server, rename_server, remove_server,
-            trust_again, set_player_name, set_multiple_instances, probe, sign_in, register, sign_in_discord, change_username, sign_out, change_password, social, play])
+            trust_again, set_player_name, set_multiple_instances, update_status, retry_update, open_logs, probe, sign_in, register, sign_in_discord, change_username, sign_out, change_password, social, play])
         .run(tauri::generate_context!());
     if let Err(error) = built {
         log::write(format!("The window could not open: {error}"));

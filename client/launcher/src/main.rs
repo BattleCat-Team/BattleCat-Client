@@ -12,6 +12,7 @@ mod servers;
 mod sessions;
 mod settings;
 mod trust;
+mod update;
 
 fn main() {
     app::run();
