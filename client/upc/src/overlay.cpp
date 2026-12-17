@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 namespace upc::social {
@@ -41,10 +42,14 @@ WNDPROC game_procedure{};
 
 using PresentFn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT);
 using Present1Fn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain1*, UINT, UINT, const DXGI_PRESENT_PARAMETERS*);
+using ResizeBuffersFn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT, UINT, DXGI_FORMAT, UINT);
+using ResizeBuffers1Fn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain3*, UINT, UINT, UINT, DXGI_FORMAT, UINT, const UINT*, IUnknown* const*);
 using ExecuteFn = void(STDMETHODCALLTYPE*)(ID3D12CommandQueue*, UINT, ID3D12CommandList* const*);
 using PadFn = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
 PresentFn original_present{};
 Present1Fn original_present1{};
+ResizeBuffersFn original_resize_buffers{};
+ResizeBuffers1Fn original_resize_buffers1{};
 ExecuteFn original_execute{};
 PadFn original_pad{}, original_pad_ex{};
 
@@ -203,8 +208,9 @@ struct Surface {
     com_ptr<ID3D11RenderTargetView> target;
 };
 
-Surface surface(ID3D11Device* device, UINT width, UINT height, DXGI_FORMAT format, UINT bind) {
-    D3D11_TEXTURE2D_DESC description{width, height, 1, 1, format, {1, 0}, D3D11_USAGE_DEFAULT, bind, 0, 0};
+Surface surface(ID3D11Device* device, UINT width, UINT height, DXGI_FORMAT format, UINT bind,
+                D3D11_USAGE usage = D3D11_USAGE_DEFAULT, UINT cpu_access = 0) {
+    D3D11_TEXTURE2D_DESC description{width, height, 1, 1, format, {1, 0}, usage, bind, cpu_access, 0};
     Surface result;
     winrt::check_hresult(device->CreateTexture2D(&description, nullptr, result.texture.put()));
     winrt::check_hresult(device->CreateShaderResourceView(result.texture.get(), nullptr, result.view.put()));
@@ -212,6 +218,11 @@ Surface surface(ID3D11Device* device, UINT width, UINT height, DXGI_FORMAT forma
         winrt::check_hresult(device->CreateRenderTargetView(result.texture.get(), nullptr, result.target.put()));
     return result;
 }
+
+struct BackBuffer {
+    com_ptr<ID3D11Texture2D> texture;
+    com_ptr<ID3D11RenderTargetView> target;
+};
 
 struct Overlay {
     std::unique_ptr<Panel> panel;
@@ -224,6 +235,8 @@ struct Overlay {
     com_ptr<ID3D11SamplerState> sampler;
     com_ptr<ID3D11Buffer> constants;
     Surface copy, first, second, art;
+    std::vector<BackBuffer> back_buffers;
+    IDXGISwapChain* cached_chain{};
     D3D11_TEXTURE2D_DESC screen{};
     com_ptr<ID2D1Factory> shapes;
     com_ptr<IDWriteFactory> writer;
@@ -282,7 +295,8 @@ struct Overlay {
         sampling.AddressU = sampling.AddressV = sampling.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
         sampling.MaxLOD = D3D11_FLOAT32_MAX;
         winrt::check_hresult(device->CreateSamplerState(&sampling, sampler.put()));
-        D3D11_BUFFER_DESC buffer{sizeof(Constants), D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
+        D3D11_BUFFER_DESC buffer{sizeof(Constants), D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER,
+            D3D11_CPU_ACCESS_WRITE, 0, 0};
         winrt::check_hresult(device->CreateBuffer(&buffer, nullptr, constants.put()));
         winrt::check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, shapes.put()));
         winrt::check_hresult(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
@@ -292,6 +306,8 @@ struct Overlay {
         winrt::check_hresult(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
             __uuidof(IWICImagingFactory), imaging.put_void()));
     }
+
+    ~Overlay() { release_back_buffers(); }
 
     void resize(const D3D11_TEXTURE2D_DESC& description) {
         screen = description;
@@ -303,7 +319,8 @@ struct Overlay {
             D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
         const float scale = height / PanelHeight;
         const UINT panel_width = static_cast<UINT>(PanelWidth * scale + 0.5f);
-        art = surface(device.get(), panel_width, height, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_SHADER_RESOURCE);
+        art = surface(device.get(), panel_width, height, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_SHADER_RESOURCE,
+            D3D11_USAGE_DYNAMIC, D3D11_CPU_ACCESS_WRITE);
         bitmap = nullptr;
         canvas = nullptr;
         winrt::check_hresult(imaging->CreateBitmap(panel_width, height, GUID_WICPixelFormat32bppPBGRA,
@@ -330,7 +347,25 @@ struct Overlay {
         winrt::check_hresult(bitmap->Lock(&whole, WICBitmapLockRead, lock.put()));
         winrt::check_hresult(lock->GetStride(&stride));
         winrt::check_hresult(lock->GetDataPointer(&size, &pixels));
-        context->UpdateSubresource(art.texture.get(), 0, nullptr, pixels, stride, 0);
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        winrt::check_hresult(context->Map(art.texture.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
+        auto* dst = static_cast<BYTE*>(mapped.pData);
+        const UINT copy_bytes = std::min(stride, mapped.RowPitch);
+        for (UINT row = 0; row < height; ++row)
+            std::memcpy(dst + static_cast<size_t>(row) * mapped.RowPitch, pixels + static_cast<size_t>(row) * stride, copy_bytes);
+        context->Unmap(art.texture.get(), 0);
+    }
+
+    void release_back_buffers() {
+        back_buffers.clear();
+        cached_chain = nullptr;
+        if (context) {
+            context->OMSetRenderTargets(0, nullptr, nullptr);
+            if (on12) {
+                context->ClearState();
+                context->Flush();
+            }
+        }
     }
 
     void input() {
@@ -449,7 +484,10 @@ struct Overlay {
         context->OMSetRenderTargets(1, &output, nullptr);
         const D3D11_VIEWPORT viewport{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
         context->RSSetViewports(1, &viewport);
-        context->UpdateSubresource(constants.get(), 0, nullptr, &values, 0, 0);
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        winrt::check_hresult(context->Map(constants.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
+        std::memcpy(mapped.pData, &values, sizeof(values));
+        context->Unmap(constants.get(), 0);
         ID3D11ShaderResourceView* views[]{input_view, art.view.get()};
         context->PSSetShaderResources(0, 2, views);
         context->PSSetShader(shader, nullptr, 0);
@@ -457,17 +495,28 @@ struct Overlay {
     }
 
     bool frame(IDXGISwapChain* chain) {
-        com_ptr<ID3D11Texture2D> back;
+        if (cached_chain != chain) release_back_buffers();
+        UINT back_index = 0;
         if (on12) {
             com_ptr<IDXGISwapChain3> flip;
             winrt::check_hresult(chain->QueryInterface(__uuidof(IDXGISwapChain3), flip.put_void()));
-            com_ptr<ID3D12Resource> buffer;
-            winrt::check_hresult(chain->GetBuffer(flip->GetCurrentBackBufferIndex(), __uuidof(ID3D12Resource),
-                buffer.put_void()));
-            const D3D11_RESOURCE_FLAGS bind{D3D11_BIND_RENDER_TARGET};
-            winrt::check_hresult(on12->CreateWrappedResource(buffer.get(), &bind, D3D12_RESOURCE_STATE_PRESENT,
-                D3D12_RESOURCE_STATE_PRESENT, __uuidof(ID3D11Texture2D), back.put_void()));
-        } else winrt::check_hresult(chain->GetBuffer(0, __uuidof(ID3D11Texture2D), back.put_void()));
+            back_index = flip->GetCurrentBackBufferIndex();
+        }
+        if (back_index >= back_buffers.size()) back_buffers.resize(back_index + 1);
+        BackBuffer& cached = back_buffers[back_index];
+        if (!cached.texture) {
+            if (on12) {
+                com_ptr<ID3D12Resource> buffer;
+                winrt::check_hresult(chain->GetBuffer(back_index, __uuidof(ID3D12Resource), buffer.put_void()));
+                const D3D11_RESOURCE_FLAGS bind{D3D11_BIND_RENDER_TARGET};
+                winrt::check_hresult(on12->CreateWrappedResource(buffer.get(), &bind, D3D12_RESOURCE_STATE_PRESENT,
+                    D3D12_RESOURCE_STATE_PRESENT, __uuidof(ID3D11Texture2D), cached.texture.put_void()));
+            } else winrt::check_hresult(chain->GetBuffer(0, __uuidof(ID3D11Texture2D), cached.texture.put_void()));
+            winrt::check_hresult(device->CreateRenderTargetView(cached.texture.get(), nullptr, cached.target.put()));
+            cached_chain = chain;
+        }
+        ID3D11Texture2D* back = cached.texture.get();
+        ID3D11RenderTargetView* output = cached.target.get();
         D3D11_TEXTURE2D_DESC description{};
         back->GetDesc(&description);
         if (description.Width != screen.Width || description.Height != screen.Height || description.Format != screen.Format) {
@@ -482,15 +531,13 @@ struct Overlay {
 
         com_ptr<ID3DDeviceContextState> previous;
         if (on12) {
-            ID3D11Resource* wrapped[]{back.get()};
+            ID3D11Resource* wrapped[]{back};
             on12->AcquireWrappedResources(wrapped, 1);
         } else context->SwapDeviceContextState(state.get(), previous.put());
-        com_ptr<ID3D11RenderTargetView> output;
-        winrt::check_hresult(device->CreateRenderTargetView(back.get(), nullptr, output.put()));
         redraw();
         if (description.SampleDesc.Count > 1)
-            context->ResolveSubresource(copy.texture.get(), 0, back.get(), 0, description.Format);
-        else context->CopyResource(copy.texture.get(), back.get());
+            context->ResolveSubresource(copy.texture.get(), 0, back, 0, description.Format);
+        else context->CopyResource(copy.texture.get(), back);
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         context->VSSetShader(vertex.get(), nullptr, 0);
         ID3D11SamplerState* samplers[]{sampler.get()};
@@ -520,13 +567,13 @@ struct Overlay {
         GetClientRect(game, &client);
         values.cursor[0] = mouse && client.right ? pointer.x * static_cast<float>(screen.Width) / client.right : -100;
         values.cursor[1] = mouse && client.bottom ? pointer.y * static_cast<float>(screen.Height) / client.bottom : -100;
-        pass(compose.get(), source, output.get(), screen.Width, screen.Height, values);
+        pass(compose.get(), source, output, screen.Width, screen.Height, values);
 
         ID3D11ShaderResourceView* none[2]{};
         context->PSSetShaderResources(0, 2, none);
         context->OMSetRenderTargets(0, nullptr, nullptr);
         if (on12) {
-            ID3D11Resource* wrapped[]{back.get()};
+            ID3D11Resource* wrapped[]{back};
             on12->ReleaseWrappedResources(wrapped, 1);
             context->Flush();
         } else context->SwapDeviceContextState(previous.get(), nullptr);
@@ -599,6 +646,19 @@ HRESULT STDMETHODCALLTYPE hooked_present1(IDXGISwapChain1* chain, UINT interval,
     return result;
 }
 
+HRESULT STDMETHODCALLTYPE hooked_resize_buffers(IDXGISwapChain* chain, UINT count, UINT width, UINT height,
+                                                DXGI_FORMAT format, UINT flags) {
+    if (overlay) overlay->release_back_buffers();
+    return original_resize_buffers(chain, count, width, height, format, flags);
+}
+
+HRESULT STDMETHODCALLTYPE hooked_resize_buffers1(IDXGISwapChain3* chain, UINT count, UINT width, UINT height,
+                                                 DXGI_FORMAT format, UINT flags, const UINT* node_mask,
+                                                 IUnknown* const* present_queue) {
+    if (overlay) overlay->release_back_buffers();
+    return original_resize_buffers1(chain, count, width, height, format, flags, node_mask, present_queue);
+}
+
 void STDMETHODCALLTYPE hooked_execute(ID3D12CommandQueue* self, UINT count, ID3D12CommandList* const* lists) {
     if (!game_queue.load() && self && self->GetDesc().Type == D3D12_COMMAND_LIST_TYPE_DIRECT) {
         ID3D12CommandQueue* expected = nullptr;
@@ -668,8 +728,11 @@ void hook_presentation() {
         D3D11_SDK_VERSION, &description, chain.put(), device.put(), nullptr, nullptr);
     if (SUCCEEDED(result)) {
         hook((*reinterpret_cast<void***>(chain.get()))[8], &hooked_present, &original_present);
+        hook((*reinterpret_cast<void***>(chain.get()))[13], &hooked_resize_buffers, &original_resize_buffers);
         if (const auto newer = chain.try_as<IDXGISwapChain1>())
             hook((*reinterpret_cast<void***>(newer.get()))[22], &hooked_present1, &original_present1);
+        if (const auto swap3 = chain.try_as<IDXGISwapChain3>())
+            hook((*reinterpret_cast<void***>(swap3.get()))[39], &hooked_resize_buffers1, &original_resize_buffers1);
     }
     DestroyWindow(window);
     winrt::check_hresult(result);
