@@ -8,6 +8,7 @@
 #include "game/cert_bypass.h"
 #include "game/collision_patch.h"
 #include "game/frontend_streaming.h"
+#include "game/matchmaking_handoff.h"
 #include "game/server_env.h"
 #include "hook/hook.h"
 #include "log/logger.h"
@@ -69,6 +70,7 @@ DWORD WINAPI Worker(LPVOID) {
                 bc::Log::Message(bc::Log::Level::Trace, "Connection", "%s", BC_XOR("own CA verification not implemented yet. Falling back to the insecure path").c_str());
             }
             bc::Game::InstallCertBypass();
+            bc::Game::InstallMatchmakingHandoff();
             if (config.collisionImprovements) {
                 bc::Game::InstallCollisionPatch();
             }
