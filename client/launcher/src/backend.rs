@@ -37,6 +37,15 @@ pub struct Info {
 #[serde(rename_all = "camelCase")]
 pub struct Services {
     pub proxy_list: ProxyEndpoint,
+    #[serde(default)]
+    pub peer: Option<PeerService>,
+}
+
+/// The server's match service, which the host program connects to, and the key it shows (SHA-256, hex).
+#[derive(Debug, Clone, Deserialize)]
+pub struct PeerService {
+    pub address: ProxyEndpoint,
+    pub key: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -127,9 +136,18 @@ impl Backend {
 
     pub async fn info(&self) -> anyhow::Result<Info> {
         let reply: Value = self.call(Method::GET, "/revival/v1/server", None, None).await?;
-        ensure!(reply["protocol"] == "xdefiant-revival" && reply["protocolVersion"] == 1, "This server uses an unsupported launcher protocol.");
+        let protocol_version = reply["protocolVersion"].as_u64();
+        ensure!(reply["protocol"] == "xdefiant-revival" && matches!(protocol_version, Some(1 | 2)),
+            "This server uses an unsupported launcher protocol.");
         let mut info: Info = serde_json::from_value(reply).context("The server sent invalid settings.")?;
         ensure!(uuid(&info.server_id), "The server sent invalid settings.");
+        if protocol_version == Some(2) {
+            let peer = info.services.peer.as_ref().context("The server sent invalid settings.")?;
+            ensure!(peer.key.len() == 64 && peer.key.bytes().all(|byte| byte.is_ascii_hexdigit()),
+                "The server sent invalid settings.");
+        } else {
+            info.services.peer = None;
+        }
         for link in [&mut info.discord_url, &mut info.github_url] {
             if let Some(address) = link.take() {
                 *link = Some(web_link(&address).context("The server sent an invalid link.")?);

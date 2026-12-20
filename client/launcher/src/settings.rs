@@ -17,15 +17,20 @@ pub struct Settings {
     pub player_name: String,
     #[serde(default)]
     pub multiple_instances: bool,
+    /// Matches for other players may run on this PC when connected to a peer-to-peer server.
+    #[serde(default = "yes")]
+    pub allow_hosting: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install_language: Option<String>,
 }
+
+fn yes() -> bool { true }
 
 impl Default for Settings {
     fn default() -> Self {
         let local = Server::local();
         Self { selected: local.address.clone(), servers: vec![local], player_name: DEFAULT_PLAYER_NAME.into(), multiple_instances: false,
-            install_language: None }
+            allow_hosting: true, install_language: None }
     }
 }
 

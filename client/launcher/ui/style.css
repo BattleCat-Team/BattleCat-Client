@@ -340,6 +340,7 @@ button.ghost:hover:not(:disabled) { background: var(--raised); color: var(--text
 .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
 
 .switch { display: flex; align-items: center; justify-content: space-between; gap: 24px; cursor: pointer; }
+.switch + .switch { margin-top: 16px; }
 .switch-text { display: grid; gap: 2px; }
 .switch-text > :first-child { color: var(--text); font-size: 14px; }
 .switch input {

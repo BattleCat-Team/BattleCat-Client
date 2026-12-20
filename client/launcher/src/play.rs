@@ -1,8 +1,9 @@
-use anyhow::{bail, ensure};
+use anyhow::{Context, bail, ensure};
 use zeroize::Zeroize;
 
-use crate::backend::{Backend, Info, Mode, User, UsernameChanges};
+use crate::backend::{Backend, Info, Mode, PeerService, User, UsernameChanges};
 use crate::game::Installation;
+use crate::host::Host;
 use crate::launch::{self, Game};
 use crate::servers::Server;
 use crate::settings::{self, Settings};
@@ -35,6 +36,10 @@ fn any_build() -> bool {
 
 pub struct Start {
     installation: Installation,
+    service: Option<PeerService>,
+    build: Option<String>,
+    token: String,
+    allow_hosting: bool,
     variables: Vec<(String, String)>,
     username: String,
     server: String,
@@ -43,8 +48,19 @@ pub struct Start {
 }
 
 impl Start {
+    /// Starts the host program when connecting to a peer-to-peer server, and then the game.
     pub fn launch(self) -> anyhow::Result<Game> {
+        let host = match &self.service {
+            Some(service) => {
+                let build = self.build.as_deref().context("Your game version is unknown.")?;
+                Some(Host::start(&self.installation, service, build, &self.token, self.allow_hosting)?)
+            }
+            None => None,
+        };
         let game = launch::start(&self.installation, &self.variables)?;
+        if let Some(host) = host {
+            host.attach(game.id)?;
+        }
         log::write(format!("Started the game as {} on {} (process {})", self.username, self.server, game.id));
         Ok(game)
     }
@@ -53,6 +69,7 @@ impl Start {
 impl Drop for Start {
     fn drop(&mut self) {
         self.variables.zeroize();
+        self.token.zeroize();
     }
 }
 
@@ -62,8 +79,12 @@ pub async fn prepare(settings: &Settings, player: &str) -> anyhow::Result<(Start
     let backend = Backend::new(server)?;
     let info = backend.info().await?;
     let identity = server.identity.clone().or(backend.identity());
-    if let Some(build) = installation.build().filter(|_| !any_build()) {
-        ensure!(info.allowed_builds.contains(&build), "This server does not support your game version.");
+    let build = installation.build().or_else(|| info.allowed_builds.first().cloned());
+    if let Some(detected) = installation.build().filter(|_| !any_build()) {
+        ensure!(info.allowed_builds.contains(&detected), "This server does not support your game version.");
+    }
+    if info.services.peer.is_some() {
+        ensure!(build.is_some(), "Your game version is unknown.");
     }
     let mode = info.authentication.mode;
     let player = if mode == Mode::Open { player } else { "" };
@@ -87,7 +108,7 @@ pub async fn prepare(settings: &Settings, player: &str) -> anyhow::Result<(Start
         ("BATTLECAT_SERVER_ID", info.server_id),
         ("BATTLECAT_MODE", match mode { Mode::Open => "open", Mode::Accounts | Mode::Discord => "accounts" }.to_owned()),
         ("BATTLECAT_TICKET", ticket),
-        ("BATTLECAT_ACCESS_TOKEN", token),
+        ("BATTLECAT_ACCESS_TOKEN", token.clone()),
         ("BATTLECAT_BACKEND_URL", server.address.clone()),
         ("BATTLECAT_BACKEND_HOST", host),
         ("BATTLECAT_BACKEND_PORT", port.to_string()),
@@ -117,7 +138,18 @@ pub async fn prepare(settings: &Settings, player: &str) -> anyhow::Result<(Start
         variables.push(("BATTLECAT_INSTALL_LANGUAGE", language.clone()));
     }
     let variables = variables.into_iter().map(|(key, value)| (key.to_owned(), value)).collect();
-    let start = Start { installation, variables, username: user.username, server: server.name.clone(), mode, profile };
+    let start = Start {
+        installation,
+        service: info.services.peer,
+        build,
+        token,
+        allow_hosting: settings.allow_hosting,
+        variables,
+        username: user.username,
+        server: server.name.clone(),
+        mode,
+        profile,
+    };
     Ok((start, identity.filter(|_| server.identity.is_none())))
 }
 

@@ -21,6 +21,7 @@ rustls-webpki = { version = "0.103", package = "rustls-webpki" }
 serde_json = "1.0.151"
 sha2 = "0.10"
 tauri = { version = "2", features = [] }
+tokio = { version = "1", features = ["time"] }
 url = "2"
 zeroize = "1"
 

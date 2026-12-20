@@ -28,6 +28,8 @@ const ui = {
   serverNotice: element("server-notice"),
   settingsDialog: element("settings-dialog"),
   multiple: element("multiple"),
+  hosting: element("hosting"),
+  mapData: element("map-data"),
   settingsNotice: element("settings-notice"),
   usernameDialog: element("username-dialog"),
   usernameForm: element("username-form"),
@@ -603,6 +605,7 @@ ui.confirm.addEventListener("submit", async (event) => {
 
 element("settings").addEventListener("click", () => {
   ui.multiple.checked = overview.multipleInstances;
+  ui.hosting.checked = overview.allowHosting;
   element("version").textContent = overview.version;
   say(ui.settingsNotice, "");
   show(ui.settingsDialog);
@@ -617,6 +620,28 @@ ui.multiple.addEventListener("change", async () => {
   }
   updatePlay();
 });
+
+ui.hosting.addEventListener("change", async () => {
+  try {
+    overview = await invoke("set_allow_hosting", { enabled: ui.hosting.checked });
+  } catch (failure) {
+    ui.hosting.checked = overview.allowHosting;
+    say(ui.settingsNotice, failure.message, true);
+  }
+});
+
+function showMapData({ state, maps, total, megabytesLeft }) {
+  const have = `${maps} of ${total} maps`;
+  ui.mapData.textContent = {
+    off: "",
+    checking: "Checking map data…",
+    downloading: `Downloading map data: ${have} ready, ${megabytesLeft} MB left.`,
+    paused: `${have} ready. The download continues after your game.`,
+    ready: `All ${total} maps are ready.`,
+    failed: total ? `${have} ready. The rest could not be downloaded; it is tried again at the next start.`
+      : "Map data could not be downloaded. It is tried again at the next start.",
+  }[state];
+}
 
 function openServerSettings() {
   const server = selected();
@@ -768,11 +793,14 @@ listen("games", ({ payload }) => {
   updatePlay();
 });
 
+listen("maps", ({ payload }) => showMapData(payload));
+
 document.addEventListener("contextmenu", (event) => event.preventDefault());
 
 (async () => {
   overview = await invoke("overview");
   showUpdate(await invoke("update_status"));
+  showMapData(await invoke("map_data"));
   renderList();
   renderView();
   await Promise.all(overview.servers.map(({ address }) => probeServer(address)));

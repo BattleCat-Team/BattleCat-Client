@@ -15,6 +15,14 @@ echo Building BattleCat.sln (Release ^| x64)...
 "%MSBUILD%" BattleCat.sln /m /nologo /verbosity:minimal /t:Build /p:Configuration=Release /p:Platform=x64
 if errorlevel 1 goto failed
 
+if not defined BATTLECAT_SERVER_PROJECT if exist "%~dp0..\BattleCat (Server)\server\gameserver\Cargo.toml" set "BATTLECAT_SERVER_PROJECT=%~dp0..\BattleCat (Server)"
+if not defined BATTLECAT_SERVER_PROJECT if exist "%~dp0..\BattleCat-Server\server\gameserver\Cargo.toml" set "BATTLECAT_SERVER_PROJECT=%~dp0..\BattleCat-Server"
+if not defined BATTLECAT_SERVER_PROJECT goto package
+echo Building the P2P host program...
+cargo build --release --locked --manifest-path "%BATTLECAT_SERVER_PROJECT%\server\gameserver\Cargo.toml" --target-dir "build\cargo-host"
+if errorlevel 1 goto failed
+
+:package
 set "OUT=%~dp0output\client"
 if exist "%OUT%" rmdir /s /q "%OUT%"
 mkdir "%OUT%\inject" "%OUT%\BattlEye" "%OUT%\battlecat\licenses" || goto failed
@@ -24,6 +32,14 @@ call :copy "build\bin\Release\upc_r2_loader64.dll" "upc_r2_loader64.dll" || goto
 call :copy "build\bin\Release\uplay_r264.dll" "uplay_r264.dll" || goto failed
 call :copy "client\package\BattlEye\BELauncher.ini" "BattlEye\BELauncher.ini" || goto failed
 call :copy "THIRD-PARTY-NOTICES.txt" "battlecat\licenses\THIRD_PARTY.txt" || goto failed
+if not defined BATTLECAT_SERVER_PROJECT goto done
+mkdir "%OUT%\battlecat\host\data" || goto failed
+call :copy "%BATTLECAT_SERVER_PROJECT%\THIRD-PARTY-NOTICES.txt" "battlecat\licenses\THIRD_PARTY_HOST.txt" || goto failed
+call :copy "build\cargo-host\release\battlecat-gameserver.exe" "battlecat\host\BattleCatHost.exe" || goto failed
+call :copy "%BATTLECAT_SERVER_PROJECT%\data\data-packs.json" "battlecat\host\data\data-packs.json" || goto failed
+for %%D in (builds content) do xcopy /e /i /q /y "%BATTLECAT_SERVER_PROJECT%\data\%%D" "%OUT%\battlecat\host\data\%%D" >nul || goto failed
+
+:done
 
 echo.
 echo Ready: copy the CONTENTS of output\client into your game folder, next to XDefiant.exe.
@@ -31,7 +47,10 @@ if not defined BATTLECAT_NO_PAUSE pause
 exit /b 0
 
 :copy
-if not exist "%~1" (echo Missing build output: %~1 & exit /b 1)
+if exist "%~1" goto do_copy
+echo Missing build output: %~1
+exit /b 1
+:do_copy
 copy /y "%~1" "%OUT%\%~2" >nul
 exit /b %errorlevel%
 

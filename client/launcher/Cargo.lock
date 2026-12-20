@@ -179,6 +179,7 @@ dependencies = [
  "sha2",
  "tauri",
  "tauri-build",
+ "tokio",
  "url",
  "windows 0.61.3",
  "zeroize",

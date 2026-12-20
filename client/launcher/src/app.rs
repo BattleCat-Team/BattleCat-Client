@@ -3,16 +3,18 @@ use std::sync::Mutex;
 
 use anyhow::{Context, bail, ensure};
 use serde::Serialize;
+use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager, State};
 use zeroize::Zeroize;
 
 use crate::backend::{Backend, IdentityChanged, Info, Mode, UsernameChanges};
+use crate::game::Installation;
 use crate::play::{self, stored_session, stored_user, version_allowed};
 use crate::servers::Server;
 use crate::settings::{self, Settings};
 use crate::trust::Identity;
 use crate::update::{self, Status};
-use crate::{discord, log, sessions};
+use crate::{discord, host, log, maps, sessions};
 
 struct App {
     settings: Mutex<Settings>,
@@ -20,6 +22,9 @@ struct App {
     running: Mutex<Vec<String>>,
     checked: Mutex<HashMap<String, Identity>>,
     update: Mutex<Status>,
+    maps: Mutex<maps::Status>,
+    /// The map data download, if one runs.
+    download: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl App {
@@ -93,6 +98,7 @@ struct Overview {
     selected: String,
     player_name: String,
     multiple_instances: bool,
+    allow_hosting: bool,
     version: &'static str,
 }
 
@@ -107,7 +113,7 @@ impl Overview {
     fn of(settings: &Settings, player: Option<&str>) -> Self {
         Self { servers: settings.servers.iter().map(|server| Entry { name: server.name.clone(), address: server.address.clone() }).collect(),
             selected: settings.server().address.clone(), player_name: player.unwrap_or(&settings.player_name).to_owned(),
-            multiple_instances: settings.multiple_instances, version: env!("CARGO_PKG_VERSION") }
+            multiple_instances: settings.multiple_instances, allow_hosting: settings.allow_hosting, version: env!("CARGO_PKG_VERSION") }
     }
 }
 
@@ -221,6 +227,50 @@ fn set_multiple_instances(app: State<'_, App>, enabled: bool) -> Reply<Overview>
         settings.multiple_instances = enabled;
         Ok(())
     })?)
+}
+
+#[tauri::command]
+fn set_allow_hosting(handle: AppHandle, app: State<'_, App>, enabled: bool) -> Reply<Overview> {
+    let overview = app.change(|settings| {
+        settings.allow_hosting = enabled;
+        Ok(())
+    })?;
+    prepare_hosting(&handle);
+    Ok(overview)
+}
+
+#[tauri::command]
+fn map_data(app: State<'_, App>) -> maps::Status {
+    app.maps.lock().unwrap().clone()
+}
+
+/// Downloads the maps this PC can host, or stops that when hosting is switched off.
+fn prepare_hosting(handle: &AppHandle) {
+    let app = handle.state::<App>();
+    let report = {
+        let handle = handle.clone();
+        move |status: maps::Status| {
+            *handle.state::<App>().maps.lock().unwrap() = status.clone();
+            let _ = handle.emit("maps", status);
+        }
+    };
+    let mut download = app.download.lock().unwrap();
+    if let Some(running) = download.take() { running.abort(); }
+    if !app.settings().allow_hosting { report(maps::Status::default()); return; }
+    let Ok(installation) = Installation::find() else { return };
+    let data = host::directory(&installation).join("data");
+    if !data.join("data-packs.json").is_file() { report(maps::Status::default()); return; }
+    let Some(build) = installation.build() else { return };
+    report(maps::Status { state: maps::State::Checking, ..Default::default() });
+    let handle = handle.clone();
+    *download = Some(tauri::async_runtime::spawn(async move {
+        let busy = || !handle.state::<App>().running.lock().unwrap().is_empty();
+        if let Err(error) = maps::download(&data, &build, busy, &report).await {
+            log::write(format!("Map data for hosting is incomplete: {error:#}"));
+            let known = handle.state::<App>().maps.lock().unwrap().clone();
+            report(maps::Status { state: maps::State::Failed, ..known });
+        }
+    }));
 }
 
 #[tauri::command]
@@ -423,8 +473,10 @@ async fn play(handle: AppHandle, app: State<'_, App>) -> Reply<()> {
     app.claim(&start.profile, start.mode)?;
     let profile = start.profile.clone();
     let started = async {
-        let game = start.launch()?;
-        tauri::async_runtime::spawn_blocking(move || game.wait_ready().map(|_| game)).await?
+        tauri::async_runtime::spawn_blocking(move || {
+            let game = start.launch()?;
+            game.wait_ready().map(|_| game)
+        }).await?
     }.await;
     let game = match started {
         Ok(game) => game,
@@ -488,15 +540,16 @@ pub fn run() {
         return;
     }
     let app = App { settings: Mutex::new(settings::load()), player: options.player, running: Mutex::new(Vec::new()),
-        checked: Mutex::new(HashMap::new()), update: Mutex::new(Status::Checking) };
+        checked: Mutex::new(HashMap::new()), update: Mutex::new(Status::Checking), maps: Mutex::default(), download: Mutex::default() };
     let built = tauri::Builder::default()
         .manage(app)
         .setup(|tauri| {
             start_update(tauri.handle().clone());
+            prepare_hosting(tauri.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![overview, select_server, check_address, add_server, rename_server, remove_server,
-            trust_again, set_player_name, set_multiple_instances, update_status, retry_update, open_logs, probe, sign_in, register, sign_in_discord, change_username, sign_out, change_password, social, play])
+            trust_again, set_player_name, set_multiple_instances, set_allow_hosting, map_data, update_status, retry_update, open_logs, probe, sign_in, register, sign_in_discord, change_username, sign_out, change_password, social, play])
         .run(tauri::generate_context!());
     if let Err(error) = built {
         log::write(format!("The window could not open: {error}"));
