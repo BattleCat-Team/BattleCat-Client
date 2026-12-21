@@ -438,7 +438,6 @@ int64_t __fastcall HookStreamImplOnReceive(int64_t a1, uint64_t* a2) {
     }
     if (detectedLz4) {
         g_bcz4Active.store(true, std::memory_order_relaxed);
-        Log::Message(Log::Level::Info, "Netcode", "%s", BC_XOR("BCZ4 stream compression active on runtime streams").c_str());
     } else if (isRaw) {
         g_bcz4Active.store(false, std::memory_order_relaxed);
     }
