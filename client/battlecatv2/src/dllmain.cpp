@@ -10,6 +10,7 @@
 #include "game/frontend_streaming.h"
 #include "game/matchmaking_handoff.h"
 #include "game/hud_pawn_guard.h"
+#include "game/netcode_patch.h"
 #include "game/server_env.h"
 #include "hook/hook.h"
 #include "log/logger.h"
@@ -73,6 +74,7 @@ DWORD WINAPI Worker(LPVOID) {
             bc::Game::InstallCertBypass();
             bc::Game::InstallMatchmakingHandoff();
             bc::Game::InstallHudPawnGuard();
+            bc::Game::InstallNetcodePatch();
             if (config.collisionImprovements) {
                 bc::Game::InstallCollisionPatch();
             }
