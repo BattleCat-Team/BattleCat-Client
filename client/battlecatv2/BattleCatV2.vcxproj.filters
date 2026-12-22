@@ -34,6 +34,9 @@
     <Filter Include="src\net">
       <UniqueIdentifier>{10B834D6-11C1-5823-8747-2646609280A6}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\netcode">
+      <UniqueIdentifier>{7B88F072-B8A4-4082-BF4E-DD7045D33FCC}</UniqueIdentifier>
+    </Filter>
     <Filter Include="src\str">
       <UniqueIdentifier>{D4BE3DA7-B69A-5867-9B3E-8F5BB3A9E4FF}</UniqueIdentifier>
     </Filter>
@@ -44,6 +47,12 @@
     </ClCompile>
     <ClCompile Include="src\config\config.cpp">
       <Filter>src\config</Filter>
+    </ClCompile>
+    <ClCompile Include="src\netcode\format.cpp">
+      <Filter>src\netcode</Filter>
+    </ClCompile>
+    <ClCompile Include="src\netcode\viewer.cpp">
+      <Filter>src\netcode</Filter>
     </ClCompile>
     <ClCompile Include="src\crc\bootstrap.cpp">
       <Filter>src\crc</Filter>
@@ -127,6 +136,15 @@
     </ClInclude>
     <ClInclude Include="src\config\settings.h">
       <Filter>src\config</Filter>
+    </ClInclude>
+    <ClInclude Include="src\netcode\coder.h">
+      <Filter>src\netcode</Filter>
+    </ClInclude>
+    <ClInclude Include="src\netcode\format.h">
+      <Filter>src\netcode</Filter>
+    </ClInclude>
+    <ClInclude Include="src\netcode\viewer.h">
+      <Filter>src\netcode</Filter>
     </ClInclude>
     <ClInclude Include="src\crc\bootstrap.h">
       <Filter>src\crc</Filter>

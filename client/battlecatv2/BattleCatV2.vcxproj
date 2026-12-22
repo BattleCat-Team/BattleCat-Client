@@ -64,6 +64,8 @@
     <ClCompile Include="src\game\matchmaking_handoff.cpp" />
     <ClCompile Include="src\game\hud_pawn_guard.cpp" />
     <ClCompile Include="src\game\netcode_patch.cpp" />
+    <ClCompile Include="src\netcode\format.cpp" />
+    <ClCompile Include="src\netcode\viewer.cpp" />
     <ClCompile Include="src\game\build_check.cpp" />
     <ClCompile Include="src\game\build_check_start.cpp" />
     <ClCompile Include="src\game\server_env.cpp" />
@@ -96,6 +98,9 @@
     <ClInclude Include="src\game\matchmaking_handoff.h" />
     <ClInclude Include="src\game\hud_pawn_guard.h" />
     <ClInclude Include="src\game\netcode_patch.h" />
+    <ClInclude Include="src\netcode\coder.h" />
+    <ClInclude Include="src\netcode\format.h" />
+    <ClInclude Include="src\netcode\viewer.h" />
     <ClInclude Include="src\game\build_check.h" />
     <ClInclude Include="src\game\server_env.h" />
     <ClInclude Include="src\game\frontend_streaming.h" />

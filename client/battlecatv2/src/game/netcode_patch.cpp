@@ -2,16 +2,20 @@
 #include <Windows.h>
 #include <algorithm>
 #include <array>
-#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <mutex>
+#include <optional>
+#include <span>
 #include <unordered_map>
 #include <vector>
 #include "crc/bootstrap.h"
 #include "crc/memory.h"
 #include "hook/protected.h"
 #include "log/logger.h"
+#include "netcode/viewer.h"
 #include "str/str.h"
 
 namespace bc::Game {
@@ -23,18 +27,29 @@ constexpr uint32_t kGatherInputRecordsRva = 0xF7EEA0;   // sub_7FF72BFCEEA0
 constexpr uint32_t kBuildStream4BatchRva = 0xFA0740;    // sub_7FF72BFF0740
 constexpr uint32_t kStreamImplSendRva = 0x2CE7C0;       // harbour::keel::Stream::Impl::send
 constexpr uint32_t kStreamImplOnReceiveRva = 0x242BB0;  // harbour::keel::Stream::Impl::onStreamReceive
+constexpr uint32_t kConnectionOnSendRva = 0x23DA30;     // harbour::keel::Connection::Impl::onStreamSend
 
 constexpr std::array<uint8_t, 12> kGatherSig{0x48, 0x89, 0x5c, 0x24, 0x20, 0x55, 0x56, 0x57, 0x41, 0x55, 0x41, 0x56};
 constexpr std::array<uint8_t, 12> kBuildS4Sig{0x48, 0x8b, 0xc4, 0x48, 0x89, 0x70, 0x20, 0x55, 0x41, 0x56, 0x41, 0x57};
 constexpr std::array<uint8_t, 12> kSendSig{0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48};
 constexpr std::array<uint8_t, 12> kRecvSig{0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83, 0xec, 0x60, 0x48, 0x8b};
 
+constexpr std::array<uint8_t, 12> kOnSendSig{0x48, 0x89, 0x5c, 0x24, 0x18, 0x48, 0x89, 0x74, 0x24, 0x20, 0x55, 0x57};
+
 constexpr uint64_t kStream1Id = 0x101;  // Handshake stream (PoW + join)
 constexpr uint64_t kStream2Id = 0x201;  // S2C runtime events
 constexpr uint64_t kStream3Id = 0x301;  // C2S reliable runtime events
 constexpr uint64_t kStream4Id = 0x401;  // C2S input batches (reliable in BattleCat)
-constexpr uint8_t kPowBcz4Tag = 0x42;   // Advertises BCZ4 support in PoW solution tag
-constexpr size_t kStreamIdOffset = 280; // Stream::Impl::getId() -> *(uint64_t*)(this + 280)
+constexpr uint64_t kPacketStreamId = 0x525;  // Movement and input packets in datagrams, both ways
+constexpr uint8_t kPowBcz4Tag = 0x42;     // Advertises BCZ4 support in PoW solution tag
+constexpr uint8_t kPowPacketsTag = 0x43;  // Advertises BCZ4 and movement packets
+constexpr size_t kStreamIdOffset = 280;   // Stream::Impl::getId() -> *(uint64_t*)(this + 280)
+constexpr size_t kConnectionOffset = 424; // The connection's mutex, the same for all its streams
+constexpr uint64_t kStatusOk = 0x0001002d42308040;  // What the game's own sends and receives report
+constexpr uint64_t kPacketContext = 0x4243504b54;   // Marks our own sends on the packet stream
+constexpr size_t kLargestDatagram = 1100;
+
+constexpr uint8_t kInputBatchOpcode = 2;
 
 constexpr uint8_t kMagic[4] = {'B', 'C', 'Z', '4'};
 constexpr size_t kMaxChunk = 32767;
@@ -86,6 +101,14 @@ public:
             EncodeChunk(data + off, chunkLen, out);
             off += chunkLen;
         }
+    }
+
+    // A message for the server's own use between the data, uncompressed: an empty chunk, its length and the message.
+    void Control(const std::vector<uint8_t>& message, std::vector<uint8_t>& out) {
+        Encode(nullptr, 0, out);
+        AppendU16LE(out, 0);
+        AppendU16LE(out, static_cast<uint16_t>(message.size()));
+        out.insert(out.end(), message.begin(), message.end());
     }
 
 private:
@@ -195,8 +218,9 @@ public:
     enum class Mode { Probing, Lz4, Raw };
     Mode mode = Mode::Probing;
 
-    bool PushAndDecode(const uint8_t* data, size_t len, std::vector<uint8_t>& out, bool& detectedLz4) {
-        detectedLz4 = false;
+    // Calls `control` with each control message, when `out` has all the data before it.
+    template <typename Control>
+    bool PushAndDecode(const uint8_t* data, size_t len, std::vector<uint8_t>& out, Control control) {
         size_t pos = 0;
         if (mode == Mode::Probing) {
             while (pos < len && probe_.size() < 4) {
@@ -211,7 +235,6 @@ public:
             if (mode == Mode::Probing && probe_.size() == 4) {
                 mode = Mode::Lz4;
                 probe_.clear();
-                detectedLz4 = true;
             }
         }
         if (mode == Mode::Raw) {
@@ -230,18 +253,27 @@ public:
         if (pos < len) {
             inBuf_.insert(inBuf_.end(), data + pos, data + len);
         }
-        return DecodeLoop(out);
+        return DecodeLoop(out, control);
     }
 
 private:
-    bool DecodeLoop(std::vector<uint8_t>& out) {
+    template <typename Control>
+    bool DecodeLoop(std::vector<uint8_t>& out, Control control) {
         while (true) {
             const size_t avail = inBuf_.size() - inPos_;
             if (avail < 2) break;
             const uint16_t header = ReadU16LE(inBuf_.data() + inPos_);
             const bool compressed = (header & 0x8000u) != 0;
             const size_t rawLen = header & 0x7FFFu;
-            if (rawLen == 0) return false;
+            if (rawLen == 0) {
+                if (compressed) return false;
+                if (avail < 4) break;
+                const size_t size = ReadU16LE(inBuf_.data() + inPos_ + 2);
+                if (avail < 4 + size) break;
+                control(std::span<const uint8_t>(inBuf_.data() + inPos_ + 4, size));
+                inPos_ += 4 + size;
+                continue;
+            }
 
             if (compressed) {
                 if (avail < 4) break;
@@ -339,21 +371,74 @@ using GatherInputRecordsFn = int(__fastcall*)(int64_t a1, int64_t a2, char a3, i
 using BuildStream4BatchFn = void(__fastcall*)(int64_t a1, int64_t a2, int64_t a3);
 using StreamImplSendFn = uint64_t*(__fastcall*)(void* streamImpl, uint64_t* outStatus, uint64_t* span, uint64_t a4);
 using StreamImplOnReceiveFn = int64_t(__fastcall*)(int64_t a1, uint64_t* a2);
+using ConnectionOnSendFn = int64_t(__fastcall*)(uint64_t* event);
 
 GatherInputRecordsFn g_origGatherInputRecords = nullptr;
 BuildStream4BatchFn g_origBuildStream4Batch = nullptr;
 StreamImplSendFn g_origStreamImplSend = nullptr;
 StreamImplOnReceiveFn g_origStreamImplOnReceive = nullptr;
+ConnectionOnSendFn g_origConnectionOnSend = nullptr;
 
-std::atomic<bool> g_bcz4Active{false};
-std::mutex g_rxMutex;
-std::unordered_map<uintptr_t, Lz4StreamDecoder> g_rxDecoders;
-std::mutex g_txMutex;
-std::unordered_map<uintptr_t, Lz4StreamEncoder> g_txEncoders;
-// Keep compressed C2S buffers alive across async Keel QUIC transmission until onStreamSend completes.
-constexpr size_t kTxPoolSize = 512;
-std::array<std::vector<uint8_t>, kTxPoolSize> g_txPool;
-size_t g_txPoolCursor = 0;
+// What this patch keeps for one Keel connection.
+struct Connection {
+    Lz4StreamDecoder decoder;
+    std::unordered_map<uint64_t, Lz4StreamEncoder> encoders;
+    // Present if the server uses movement packets.
+    std::optional<Netcode::Viewer> viewer;
+    uintptr_t events = 0;   // Stream 2's Stream::Impl
+    uintptr_t packets = 0;  // The packet stream's Stream::Impl
+    std::vector<uint8_t> received;  // The start of a message on stream 2 whose rest has not arrived
+    std::vector<uint8_t> unsent;    // The start of a message on stream 4 whose rest the game has not sent
+};
+
+// Guards everything below. Never held while calling the game.
+std::mutex g_mutex;
+std::unordered_map<uintptr_t, std::unique_ptr<Connection>> g_connections;
+// Keeps our C2S buffers alive across async Keel QUIC transmission until onStreamSend completes.
+class BufferPool {
+public:
+    std::vector<uint8_t>& Keep(std::vector<uint8_t>&& data) {
+        auto& buffer = buffers_[next_];
+        next_ = (next_ + 1) % buffers_.size();
+        buffer = std::move(data);
+        return buffer;
+    }
+
+private:
+    std::array<std::vector<uint8_t>, 512> buffers_;
+    size_t next_ = 0;
+};
+// Stream data can be needed again until it is acknowledged, so the many packets have their own pool.
+BufferPool g_streamBuffers;
+BufferPool g_packetBuffers;
+
+uint64_t StreamId(uintptr_t streamImpl) { return *reinterpret_cast<const uint64_t*>(streamImpl + kStreamIdOffset); }
+uintptr_t ConnectionKey(uintptr_t streamImpl) { return *reinterpret_cast<const uintptr_t*>(streamImpl + kConnectionOffset); }
+
+uint64_t NowMs() {
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+// The length of the message `data` starts with, including its own length in front. 0 if that has not arrived.
+size_t MessageLength(const uint8_t* data, size_t len) {
+    uint64_t value = 0;
+    for (size_t at = 0; at < len && at < 9; ++at) {
+        value |= static_cast<uint64_t>(data[at] & 0x7F) << (7 * at);
+        if ((data[at] & 0x80) == 0) return at + 1 + static_cast<size_t>(value >> 1);
+    }
+    return 0;
+}
+
+// How much of `data` is whole messages.
+size_t WholeMessages(const std::vector<uint8_t>& data) {
+    size_t at = 0;
+    while (at < data.size()) {
+        const size_t length = MessageLength(data.data() + at, data.size() - at);
+        if (length == 0 || length > data.size() - at) break;
+        at += length;
+    }
+    return at;
+}
 
 // #6a: Stream 4 is reliable QUIC in BattleCat; mark gathered records as already-sent-reliably
 // so Snowdrop never retransmits them on Stream 4 or promotes duplicates onto Stream 3.
@@ -394,25 +479,59 @@ void __fastcall HookBuildStream4Batch(int64_t a1, int64_t a2, int64_t a3) {
     }
 }
 
+// Takes a control message from stream 2: first what the server uses, then the movement that is not in datagrams.
+void ReceiveControl(Connection& connection, std::span<const uint8_t> message, uint64_t now, std::vector<uint8_t>& out) {
+    if (!connection.viewer) {
+        if (message.size() < 2 || message[0] != Netcode::kVersion) {
+            Log::Message(Log::Level::Error, "Netcode", "%s", BC_XOR("The server's movement packets have an unknown version").c_str());
+            return;
+        }
+        const uint8_t flags = message[1];
+        connection.viewer.emplace(Netcode::Features{(flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, (flags & 8) != 0});
+        Log::Message(Log::Level::Info, "Netcode", BC_XOR("Movement packets: movement %d, input %d, compact %d, rounded %d").c_str(),
+            flags & 1, flags >> 1 & 1, flags >> 2 & 1, flags >> 3 & 1);
+    } else if (!message.empty() && message[0] == 0) {
+        connection.viewer->Control(message.subspan(1), now, out);
+    } else if (!message.empty() && message[0] == 1) {
+        connection.viewer->Oversized(message.subspan(1), now);
+    }
+}
+
+// Sends a packet of our own on the packet stream.
+void SendPacket(uintptr_t streamImpl, const std::vector<uint8_t>& packet) {
+    uint64_t status = 0;
+    uint64_t span[4]{reinterpret_cast<uint64_t>(packet.data()), packet.size(), 0, 0};
+    g_origStreamImplSend(reinterpret_cast<void*>(streamImpl), &status, span, kPacketContext);
+}
+
+// Gives the game messages as if they came on stream 2.
+int64_t Deliver(uintptr_t events, const std::vector<uint8_t>& messages) {
+    if (messages.empty()) return 0;
+    uint64_t event[8]{events, kStatusOk, reinterpret_cast<uint64_t>(messages.data()), messages.size(), messages.size()};
+    return g_origStreamImplOnReceive(0, event);
+}
+
 // #8a: Decompress S2C Stream 2 (0x201) if the server starts it with b"BCZ4"; otherwise pass through raw.
+// Movement that comes in datagrams joins it here, between two messages.
 int64_t __fastcall HookStreamImplOnReceive(int64_t a1, uint64_t* a2) {
     if (a2 == nullptr || a2[0] == 0) {
         return g_origStreamImplOnReceive(a1, a2);
     }
     const uintptr_t streamImpl = static_cast<uintptr_t>(a2[0]);
-    const uint64_t streamId = *reinterpret_cast<const uint64_t*>(streamImpl + kStreamIdOffset);
-    if (streamId != kStream2Id) {
+    const uint64_t streamId = StreamId(streamImpl);
+    if (streamId != kStream2Id && streamId != kPacketStreamId) {
         return g_origStreamImplOnReceive(a1, a2);
     }
+    const uintptr_t key = ConnectionKey(streamImpl);
     const int16_t statusHi = static_cast<int16_t>(a2[1] >> 48);
     if (statusHi <= 0) {
         {
-            std::lock_guard<std::mutex> lock(g_rxMutex);
-            g_rxDecoders.erase(streamImpl);
-        }
-        {
-            std::lock_guard<std::mutex> lock(g_txMutex);
-            g_txEncoders.clear();
+            std::lock_guard<std::mutex> lock(g_mutex);
+            const auto found = g_connections.find(key);
+            if (found != g_connections.end()) {
+                if (streamId == kStream2Id) g_connections.erase(found);
+                else found->second->packets = 0;
+            }
         }
         return g_origStreamImplOnReceive(a1, a2);
     }
@@ -423,97 +542,157 @@ int64_t __fastcall HookStreamImplOnReceive(int64_t a1, uint64_t* a2) {
         return g_origStreamImplOnReceive(a1, a2);
     }
 
+    const uint64_t now = NowMs();
     std::vector<uint8_t> decoded;
-    bool ok = true;
-    bool detectedLz4 = false;
-    bool isRaw = false;
+    const std::vector<uint8_t>* answer = nullptr;
+    uintptr_t events = 0;
+    uintptr_t packets = 0;
+    bool opened = false;
     {
-        std::lock_guard<std::mutex> lock(g_rxMutex);
-        if (g_rxDecoders.size() > 16) {
-            g_rxDecoders.clear();
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (g_connections.size() > 16 && !g_connections.contains(key)) {
+            g_connections.clear();
         }
-        auto& dec = g_rxDecoders[streamImpl];
-        ok = dec.PushAndDecode(data, len, decoded, detectedLz4);
-        isRaw = (dec.mode == Lz4StreamDecoder::Mode::Raw);
-    }
-    if (detectedLz4) {
-        g_bcz4Active.store(true, std::memory_order_relaxed);
-    } else if (isRaw) {
-        g_bcz4Active.store(false, std::memory_order_relaxed);
-    }
-    if (!ok) {
-        Log::Message(Log::Level::Error, "Netcode", "%s", BC_XOR("BCZ4 S2C decompression failed; passing raw").c_str());
-        return g_origStreamImplOnReceive(a1, a2);
-    }
-    if (decoded.empty()) {
-        return 0;
-    }
+        auto& slot = g_connections[key];
+        if (!slot) slot = std::make_unique<Connection>();
+        Connection& connection = *slot;
 
-    uint64_t mod[8]{};
-    std::memcpy(mod, a2, sizeof(mod));
-    mod[2] = reinterpret_cast<uint64_t>(decoded.data());
-    mod[4] = static_cast<uint64_t>(decoded.size());
-    return g_origStreamImplOnReceive(a1, mod);
+        if (streamId == kPacketStreamId) {
+            connection.packets = streamImpl;
+            // The byte that opens the stream comes on the stream itself.
+            opened = len == 1;
+            if (!opened && connection.viewer && connection.events != 0) {
+                connection.viewer->Datagram(std::span<const uint8_t>(data, len), now, decoded);
+            }
+        } else {
+            connection.events = streamImpl;
+            decoded.swap(connection.received);
+            const bool ok = connection.decoder.PushAndDecode(data, len, decoded,
+                [&](std::span<const uint8_t> message) { ReceiveControl(connection, message, now, decoded); });
+            if (!ok) {
+                Log::Message(Log::Level::Error, "Netcode", "%s", BC_XOR("BCZ4 S2C decompression failed").c_str());
+            }
+            if (connection.viewer) {
+                const size_t whole = WholeMessages(decoded);
+                connection.received.assign(decoded.begin() + static_cast<ptrdiff_t>(whole), decoded.end());
+                decoded.resize(whole);
+                connection.viewer->Flush(now, decoded);
+            }
+        }
+        if (!opened && connection.viewer && connection.packets != 0) {
+            if (std::optional<std::vector<uint8_t>> packet = connection.viewer->Answer(now)) {
+                answer = &g_packetBuffers.Keep(std::move(*packet));
+            }
+        }
+        events = connection.events;
+        packets = connection.packets;
+    }
+    if (opened) return g_origStreamImplOnReceive(a1, a2);
+    if (answer != nullptr) SendPacket(packets, *answer);
+    return Deliver(events, decoded);
 }
 
-// #8b: Advertise BCZ4 capability in Stream 1 PoW solution tag (0x42) for backward-compatible negotiation,
-// and compress C2S Streams 3 & 4 (0x301, 0x401) when the server enabled BCZ4 on Stream 2.
+// Our own packets need no completion: the game never saw them.
+int64_t __fastcall HookConnectionOnSend(uint64_t* event) {
+    if (event != nullptr && event[0] != 0 && event[4] == kPacketContext && StreamId(static_cast<uintptr_t>(event[0])) == kPacketStreamId) {
+        return 0;
+    }
+    return g_origConnectionOnSend(event);
+}
+
+// Turns what the game sends on stream 4 into packets: `datagrams`, and `ordered` for the stream itself. Without packets
+// for input it goes on the stream as it is, but the acknowledgements still need to know it.
+void PackInput(Connection& connection, const uint8_t* data, size_t len, uint64_t now, std::vector<uint8_t>& ordered,
+    std::vector<const std::vector<uint8_t>*>& datagrams) {
+    std::vector<uint8_t>& pending = connection.unsent;
+    pending.insert(pending.end(), data, data + len);
+    Lz4StreamEncoder& encoder = connection.encoders[kStream4Id];
+    const size_t whole = WholeMessages(pending);
+    for (size_t at = 0; at < whole;) {
+        const size_t length = MessageLength(pending.data() + at, pending.size() - at);
+        const std::span<const uint8_t> message(pending.data() + at, length);
+        at += length;
+        size_t head = 1;
+        while ((message[head - 1] & 0x80) != 0) ++head;
+
+        std::optional<std::vector<uint8_t>> packet;
+        bool inOrder = false;
+        if (head < length && message[head] == kInputBatchOpcode) {
+            if (std::optional<Netcode::Message> batch = Netcode::ReadBatch(message.subspan(head + 1))) {
+                packet = connection.viewer->Input(std::move(*batch), now, inOrder);
+            }
+            if (!packet && connection.viewer->features().input) {
+                static bool logged = false;
+                if (!logged) Log::Message(Log::Level::Warn, "Netcode", "%s", BC_XOR("An input batch does not fit in a packet").c_str());
+                logged = true;
+            }
+        }
+        if (!packet) {
+            encoder.Encode(message.data(), message.size(), ordered);
+        } else if (inOrder || connection.packets == 0 || packet->size() > kLargestDatagram) {
+            encoder.Control(*packet, ordered);
+        } else {
+            datagrams.push_back(&g_packetBuffers.Keep(std::move(*packet)));
+        }
+    }
+    pending.erase(pending.begin(), pending.begin() + static_cast<ptrdiff_t>(whole));
+}
+
+// #8b: Advertise BCZ4 and movement packets in the Stream 1 PoW solution tag for backward-compatible negotiation,
+// compress C2S Streams 3 & 4 (0x301, 0x401) when the server enabled BCZ4 on Stream 2, and send input as packets.
 uint64_t* __fastcall HookStreamImplSend(void* streamImpl, uint64_t* outStatus, uint64_t* span, uint64_t a4) {
     if (streamImpl == nullptr || span == nullptr || span[0] == 0 || span[1] == 0) {
         return g_origStreamImplSend(streamImpl, outStatus, span, a4);
     }
     const uintptr_t implAddr = reinterpret_cast<uintptr_t>(streamImpl);
-    const uint64_t streamId = *reinterpret_cast<const uint64_t*>(implAddr + kStreamIdOffset);
+    const uint64_t streamId = StreamId(implAddr);
+    const auto* srcPtr = reinterpret_cast<const uint8_t*>(span[0]);
+    const size_t srcLen = static_cast<size_t>(span[1]);
+    uint64_t modSpan[4]{};
+    std::memcpy(modSpan, span, sizeof(modSpan));
 
     if (streamId == kStream1Id) {
-        const auto* srcPtr = reinterpret_cast<const uint8_t*>(span[0]);
-        const size_t srcLen = static_cast<size_t>(span[1]);
         // PoW solution frame: [varint(len<<1), opcode=1, tag=0, sol_len, sol...]
         if (srcLen >= 4 && srcLen < 64 && (srcPtr[0] & 0x81) == 0 && static_cast<size_t>(srcPtr[0] >> 1) == srcLen - 1 &&
             srcPtr[1] == 0x01 && srcPtr[2] == 0x00) {
-            const uint8_t* patchedPtr = nullptr;
-            {
-                std::lock_guard<std::mutex> lock(g_txMutex);
-                auto& slot = g_txPool[g_txPoolCursor];
-                g_txPoolCursor = (g_txPoolCursor + 1) % kTxPoolSize;
-                slot.assign(srcPtr, srcPtr + srcLen);
-                slot[2] = kPowBcz4Tag;
-                patchedPtr = slot.data();
-            }
-            uint64_t modSpan[4]{};
-            std::memcpy(modSpan, span, sizeof(modSpan));
-            modSpan[0] = reinterpret_cast<uint64_t>(patchedPtr);
-            return g_origStreamImplSend(streamImpl, outStatus, modSpan, a4);
+            std::lock_guard<std::mutex> lock(g_mutex);
+            // A new connection.
+            g_connections.erase(ConnectionKey(implAddr));
+            auto& buffer = g_streamBuffers.Keep(std::vector<uint8_t>(srcPtr, srcPtr + srcLen));
+            buffer[2] = g_origConnectionOnSend != nullptr ? kPowPacketsTag : kPowBcz4Tag;
+            modSpan[0] = reinterpret_cast<uint64_t>(buffer.data());
         }
+        return g_origStreamImplSend(streamImpl, outStatus, modSpan, a4);
+    }
+    if (streamId != kStream3Id && streamId != kStream4Id) {
         return g_origStreamImplSend(streamImpl, outStatus, span, a4);
     }
 
-    if (!g_bcz4Active.load(std::memory_order_relaxed) || (streamId != kStream3Id && streamId != kStream4Id)) {
-        return g_origStreamImplSend(streamImpl, outStatus, span, a4);
-    }
-
-    const auto* srcPtr = reinterpret_cast<const uint8_t*>(span[0]);
-    const size_t srcLen = static_cast<size_t>(span[1]);
-    const uint8_t* compPtr = nullptr;
-    size_t compLen = 0;
+    std::vector<const std::vector<uint8_t>*> datagrams;
+    uintptr_t packets = 0;
     {
-        std::lock_guard<std::mutex> lock(g_txMutex);
-        if (g_txEncoders.size() > 32) {
-            g_txEncoders.clear();
+        std::lock_guard<std::mutex> lock(g_mutex);
+        const auto found = g_connections.find(ConnectionKey(implAddr));
+        if (found != g_connections.end() && found->second->decoder.mode == Lz4StreamDecoder::Mode::Lz4) {
+            Connection& connection = *found->second;
+            std::vector<uint8_t> wire;
+            if (streamId == kStream4Id && connection.viewer) {
+                packets = connection.packets;
+                PackInput(connection, srcPtr, srcLen, NowMs(), wire, datagrams);
+            } else {
+                connection.encoders[streamId].Encode(srcPtr, srcLen, wire);
+            }
+            modSpan[1] = static_cast<uint64_t>(wire.size());
+            if (!wire.empty()) modSpan[0] = reinterpret_cast<uint64_t>(g_streamBuffers.Keep(std::move(wire)).data());
         }
-        auto& slot = g_txPool[g_txPoolCursor];
-        g_txPoolCursor = (g_txPoolCursor + 1) % kTxPoolSize;
-        slot.clear();
-        slot.reserve(srcLen + 16);
-        g_txEncoders[implAddr].Encode(srcPtr, srcLen, slot);
-        compPtr = slot.data();
-        compLen = slot.size();
     }
-    uint64_t modSpan[4]{};
-    std::memcpy(modSpan, span, sizeof(modSpan));
-    modSpan[0] = reinterpret_cast<uint64_t>(compPtr);
-    modSpan[1] = static_cast<uint64_t>(compLen);
-    return g_origStreamImplSend(streamImpl, outStatus, modSpan, a4);
+    for (const std::vector<uint8_t>* packet : datagrams) SendPacket(packets, *packet);
+    if (modSpan[1] != 0) return g_origStreamImplSend(streamImpl, outStatus, modSpan, a4);
+    // Nothing is left for stream 4. The game holds its buffer until it hears that it was sent.
+    uint64_t event[8]{implAddr, kStatusOk, 0, 0, a4, 0, 1};
+    g_origConnectionOnSend(event);
+    *outStatus = kStatusOk;
+    return outStatus;
 }
 
 bool MatchesSig(Crc::SafeMemoryAccess& memory, uint32_t rva, const std::array<uint8_t, 12>& expected) {
@@ -550,6 +729,15 @@ void InstallNetcodePatch() {
     }
 
     if (MatchesSig(memory, kStreamImplSendRva, kSendSig) && MatchesSig(memory, kStreamImplOnReceiveRva, kRecvSig)) {
+        // Without it this client says it has no movement packets.
+        if (!MatchesSig(memory, kConnectionOnSendRva, kOnSendSig) ||
+            !Hooking::InstallProtected(
+                reinterpret_cast<ConnectionOnSendFn>(base + kConnectionOnSendRva),
+                &HookConnectionOnSend,
+                &g_origConnectionOnSend)) {
+            g_origConnectionOnSend = nullptr;
+            Log::Message(Log::Level::Warn, "Netcode", "%s", BC_XOR("Could not install the movement packet hook").c_str());
+        }
         const bool okRecv = Hooking::InstallProtected(
             reinterpret_cast<StreamImplOnReceiveFn>(base + kStreamImplOnReceiveRva),
             &HookStreamImplOnReceive,
