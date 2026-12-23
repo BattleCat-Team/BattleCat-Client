@@ -35,7 +35,7 @@
       <UniqueIdentifier>{10B834D6-11C1-5823-8747-2646609280A6}</UniqueIdentifier>
     </Filter>
     <Filter Include="src\netcode">
-      <UniqueIdentifier>{7B88F072-B8A4-4082-BF4E-DD7045D33FCC}</UniqueIdentifier>
+      <UniqueIdentifier>{EB8F117E-8443-5504-9399-08AFDD6E5868}</UniqueIdentifier>
     </Filter>
     <Filter Include="src\str">
       <UniqueIdentifier>{D4BE3DA7-B69A-5867-9B3E-8F5BB3A9E4FF}</UniqueIdentifier>
@@ -47,12 +47,6 @@
     </ClCompile>
     <ClCompile Include="src\config\config.cpp">
       <Filter>src\config</Filter>
-    </ClCompile>
-    <ClCompile Include="src\netcode\format.cpp">
-      <Filter>src\netcode</Filter>
-    </ClCompile>
-    <ClCompile Include="src\netcode\viewer.cpp">
-      <Filter>src\netcode</Filter>
     </ClCompile>
     <ClCompile Include="src\crc\bootstrap.cpp">
       <Filter>src\crc</Filter>
@@ -72,10 +66,10 @@
     <ClCompile Include="src\crc\table.cpp">
       <Filter>src\crc</Filter>
     </ClCompile>
-    <ClCompile Include="src\diag\proof_flip.cpp">
+    <ClCompile Include="src\diag\crash_report.cpp">
       <Filter>src\diag</Filter>
     </ClCompile>
-    <ClCompile Include="src\diag\crash_report.cpp">
+    <ClCompile Include="src\diag\proof_flip.cpp">
       <Filter>src\diag</Filter>
     </ClCompile>
     <ClCompile Include="src\dllmain.cpp">
@@ -93,19 +87,22 @@
     <ClCompile Include="src\game\collision_patch.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
-    <ClCompile Include="src\game\matchmaking_handoff.cpp">
+    <ClCompile Include="src\game\frame_done.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\game\frontend_streaming.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
     <ClCompile Include="src\game\hud_pawn_guard.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
-    <ClCompile Include="src\game\frame_done.cpp">
-      <Filter>src\game</Filter>
-    </ClCompile>
     <ClCompile Include="src\game\input_patch.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
-    <ClCompile Include="src\game\frontend_streaming.cpp">
+    <ClCompile Include="src\game\matchmaking_handoff.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\game\netcode_patch.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
     <ClCompile Include="src\game\server_env.cpp">
@@ -132,6 +129,12 @@
     <ClCompile Include="src\net\routing.cpp">
       <Filter>src\net</Filter>
     </ClCompile>
+    <ClCompile Include="src\netcode\format.cpp">
+      <Filter>src\netcode</Filter>
+    </ClCompile>
+    <ClCompile Include="src\netcode\viewer.cpp">
+      <Filter>src\netcode</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\common\game_log.h">
@@ -142,15 +145,6 @@
     </ClInclude>
     <ClInclude Include="src\config\settings.h">
       <Filter>src\config</Filter>
-    </ClInclude>
-    <ClInclude Include="src\netcode\coder.h">
-      <Filter>src\netcode</Filter>
-    </ClInclude>
-    <ClInclude Include="src\netcode\format.h">
-      <Filter>src\netcode</Filter>
-    </ClInclude>
-    <ClInclude Include="src\netcode\viewer.h">
-      <Filter>src\netcode</Filter>
     </ClInclude>
     <ClInclude Include="src\crc\bootstrap.h">
       <Filter>src\crc</Filter>
@@ -173,10 +167,10 @@
     <ClInclude Include="src\crc\table.h">
       <Filter>src\crc</Filter>
     </ClInclude>
-    <ClInclude Include="src\diag\proof_flip.h">
+    <ClInclude Include="src\diag\crash_report.h">
       <Filter>src\diag</Filter>
     </ClInclude>
-    <ClInclude Include="src\diag\crash_report.h">
+    <ClInclude Include="src\diag\proof_flip.h">
       <Filter>src\diag</Filter>
     </ClInclude>
     <ClInclude Include="src\game\build_check.h">
@@ -188,7 +182,13 @@
     <ClInclude Include="src\game\collision_patch.h">
       <Filter>src\game</Filter>
     </ClInclude>
-    <ClInclude Include="src\game\matchmaking_handoff.h">
+    <ClInclude Include="src\game\frame_done.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\frame_pacer.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\frontend_streaming.h">
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\hud_pawn_guard.h">
@@ -197,13 +197,10 @@
     <ClInclude Include="src\game\input_patch.h">
       <Filter>src\game</Filter>
     </ClInclude>
-    <ClInclude Include="src\game\frame_done.h">
+    <ClInclude Include="src\game\matchmaking_handoff.h">
       <Filter>src\game</Filter>
     </ClInclude>
-    <ClInclude Include="src\game\frame_pacer.h">
-      <Filter>src\game</Filter>
-    </ClInclude>
-    <ClInclude Include="src\game\frontend_streaming.h">
+    <ClInclude Include="src\game\netcode_patch.h">
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\server_env.h">
@@ -232,6 +229,15 @@
     </ClInclude>
     <ClInclude Include="src\net\routing.h">
       <Filter>src\net</Filter>
+    </ClInclude>
+    <ClInclude Include="src\netcode\coder.h">
+      <Filter>src\netcode</Filter>
+    </ClInclude>
+    <ClInclude Include="src\netcode\format.h">
+      <Filter>src\netcode</Filter>
+    </ClInclude>
+    <ClInclude Include="src\netcode\viewer.h">
+      <Filter>src\netcode</Filter>
     </ClInclude>
     <ClInclude Include="src\str\str.h">
       <Filter>src\str</Filter>

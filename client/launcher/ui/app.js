@@ -367,11 +367,17 @@ function updatePlay() {
   const ready = probe !== undefined && probe.supported && (probe.mode === "open" || probe.user);
   const playing = running > 0 && !overview.multipleInstances;
   const updating = ["checking", "downloading", "installing", "restarting"].includes(update.state);
-  ui.play.disabled = !ready || starting || playing || updating;
+  if (queued) {
+    ui.play.disabled = starting || updating;
+    ui.play.dataset.state = "starting";
+    ui.playLabel.textContent = queued.position ? `Cancel queue (#${queued.position})` : "Cancel queue";
+  } else {
+    ui.play.disabled = !ready || starting || playing || updating;
+    ui.play.dataset.state = starting || updating ? "starting" : playing ? "playing" : "ready";
+    ui.playLabel.textContent = update.state === "checking" ? "Checking…" : updating ? "Updating…" : starting ? "Starting…" : playing ? "Playing" : "Play";
+  }
   ui.social.disabled = !probe || (probe.mode !== "open" && !probe.user);
   if (ui.social.disabled || socialAddress !== overview.selected) ui.social.textContent = "Social";
-  ui.play.dataset.state = starting || updating ? "starting" : playing ? "playing" : "ready";
-  ui.playLabel.textContent = update.state === "checking" ? "Checking…" : updating ? "Updating…" : starting ? "Starting…" : playing ? "Playing" : "Play";
   ui.running.hidden = !(running > 0 && overview.multipleInstances);
   ui.running.textContent = running === 1 ? "1 game running" : `${running} games running`;
 }
@@ -699,14 +705,87 @@ ui.changePassword.addEventListener("submit", async (event) => {
   }
 });
 
+let queued = null;
+let queueTimer = null;
+
+async function leaveQueue(silent = false) {
+  clearTimeout(queueTimer);
+  queueTimer = null;
+  if (!queued) return;
+  queued = null;
+  updatePlay();
+  if (!silent) say(ui.notice, "");
+  try { await invoke("queue_leave"); } catch {}
+}
+
+function showQueueStatus(status) {
+  queued = status;
+  updatePlay();
+  say(ui.notice, `Server full (${status.active} / ${status.maxPlayers}) — Position #${status.position} in queue (of ${status.queueLength}). The game will start automatically when a spot opens.`);
+}
+
+async function pollQueue() {
+  if (!queued) return;
+  try {
+    const status = await invoke("queue_status");
+    if (!queued) return;
+    if (status.status === "ready") {
+      queued = null;
+      clearTimeout(queueTimer);
+      queueTimer = null;
+      starting = true;
+      updatePlay();
+      say(ui.notice, "Spot reserved! Starting the game…");
+      try {
+        await invoke("play");
+        say(ui.notice, "");
+      } catch (failure) {
+        say(ui.notice, failure.message, true);
+      }
+      starting = false;
+      updatePlay();
+      return;
+    }
+    if (status.status === "queued") {
+      showQueueStatus(status);
+      queueTimer = setTimeout(pollQueue, status.pollMs || 3000);
+      return;
+    }
+    await leaveQueue(true);
+    say(ui.notice, "You left the queue. Press Play to rejoin.");
+  } catch (failure) {
+    if (queued) queueTimer = setTimeout(pollQueue, 3000);
+  }
+}
+
 ui.play.addEventListener("click", async () => {
+  if (queued) {
+    await leaveQueue();
+    return;
+  }
   starting = true;
   updatePlay();
   say(ui.notice, "");
   try {
     await invoke("play");
   } catch (failure) {
-    say(ui.notice, failure.message, true);
+    if (failure.serverFull) {
+      try {
+        const status = await invoke("queue_join");
+        if (status.status === "ready") {
+          await invoke("play");
+        } else if (status.status === "queued") {
+          showQueueStatus(status);
+          queueTimer = setTimeout(pollQueue, status.pollMs || 3000);
+        } else {
+          say(ui.notice, failure.message, true);
+        }
+      } catch (qErr) {
+        say(ui.notice, qErr.message, true);
+      }
+    } else {
+      say(ui.notice, failure.message, true);
+    }
   }
   starting = false;
   updatePlay();

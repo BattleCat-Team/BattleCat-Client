@@ -41,7 +41,6 @@ pub struct Services {
     pub peer: Option<PeerService>,
 }
 
-/// The server's match service, which the host program connects to, and the key it shows (SHA-256, hex).
 #[derive(Debug, Clone, Deserialize)]
 pub struct PeerService {
     pub address: ProxyEndpoint,
@@ -105,6 +104,17 @@ struct SignedIn {
     user: User,
     #[serde(default)]
     username_changes: Option<UsernameChanges>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueStatus {
+    pub status: String,
+    pub position: u32,
+    pub queue_length: u32,
+    pub active: u32,
+    pub max_players: u32,
+    pub poll_ms: u64,
 }
 
 #[derive(Deserialize)]
@@ -212,6 +222,19 @@ impl Backend {
         Ok(reply.ticket)
     }
 
+    pub async fn queue_join(&self, token: &str) -> anyhow::Result<QueueStatus> {
+        self.call(Method::POST, "/revival/v1/queue/join", Some(json!({})), Some(token)).await
+    }
+
+    pub async fn queue_status(&self, token: &str) -> anyhow::Result<QueueStatus> {
+        self.call(Method::GET, "/revival/v1/queue/status", None, Some(token)).await
+    }
+
+    pub async fn queue_leave(&self, token: &str) -> anyhow::Result<()> {
+        let _: Value = self.call(Method::DELETE, "/revival/v1/queue/leave", None, Some(token)).await?;
+        Ok(())
+    }
+
     pub async fn social(&self, token: &str, build: Option<&str>, action: &str, value: &str) -> anyhow::Result<Value> {
         let query = |key| url::form_urlencoded::Serializer::new(String::new()).append_pair(key, value).finish();
         let build_query = build.map(|build| format!("?build={build}")).unwrap_or_default();
@@ -258,6 +281,17 @@ impl std::fmt::Display for IdentityChanged {
 impl std::error::Error for IdentityChanged {}
 
 #[derive(Debug)]
+pub struct ServerFull(pub String);
+
+impl std::fmt::Display for ServerFull {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ServerFull {}
+
+#[derive(Debug)]
 struct Expired;
 
 impl std::fmt::Display for Expired {
@@ -289,6 +323,11 @@ fn refused(status: StatusCode, bytes: &[u8], with_token: bool) -> anyhow::Error 
     if status == StatusCode::UNAUTHORIZED && with_token
         && failure.as_ref().and_then(|failure| failure.error.as_deref()) == Some("invalid_session") {
         return Expired.into();
+    }
+    if status == StatusCode::SERVICE_UNAVAILABLE
+        && failure.as_ref().and_then(|failure| failure.error.as_deref()) == Some("server_full") {
+        let msg = failure.and_then(|f| f.message).unwrap_or_else(|| "The server is full.".into());
+        return ServerFull(msg).into();
     }
     let message = failure.and_then(|failure| failure.message);
     anyhow!(message.unwrap_or_else(|| format!("The server refused the request ({status}).")))

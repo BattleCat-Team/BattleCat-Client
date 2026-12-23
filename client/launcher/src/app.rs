@@ -7,7 +7,7 @@ use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager, State};
 use zeroize::Zeroize;
 
-use crate::backend::{Backend, IdentityChanged, Info, Mode, UsernameChanges};
+use crate::backend::{Backend, IdentityChanged, Info, Mode, QueueStatus, ServerFull, UsernameChanges};
 use crate::game::Installation;
 use crate::play::{self, stored_session, stored_user, version_allowed};
 use crate::servers::Server;
@@ -81,11 +81,16 @@ impl App {
 struct Failure {
     message: String,
     identity_changed: bool,
+    server_full: bool,
 }
 
 impl From<anyhow::Error> for Failure {
     fn from(error: anyhow::Error) -> Self {
-        Self { message: error.to_string(), identity_changed: error.downcast_ref::<IdentityChanged>().is_some() }
+        Self {
+            message: error.to_string(),
+            identity_changed: error.downcast_ref::<IdentityChanged>().is_some(),
+            server_full: error.downcast_ref::<ServerFull>().is_some(),
+        }
     }
 }
 
@@ -461,6 +466,50 @@ fn start_update(handle: AppHandle) {
     });
 }
 
+async fn queue_session(app: &App) -> anyhow::Result<(Backend, String)> {
+    let settings = app.settings();
+    let server = settings.server();
+    let (backend, info) = app.connect(server).await?;
+    let mode = info.authentication.mode;
+    let player = if mode == Mode::Open {
+        app.player.clone().unwrap_or_else(|| settings.player_name.clone())
+    } else {
+        String::new()
+    };
+    let profile = sessions::key(&server.address, &info.server_id, mode, &player);
+    let token = match stored_user(&backend, server, &info, &player).await? {
+        Some((token, _)) => token,
+        None if mode == Mode::Accounts => bail!("Please sign in."),
+        None if mode == Mode::Discord => bail!("Please sign in with Discord."),
+        None => {
+            let session = backend.connect(&player).await?;
+            sessions::save(&profile, &session.access_token)?;
+            session.access_token
+        }
+    };
+    Ok((backend, token))
+}
+
+#[tauri::command]
+async fn queue_join(app: State<'_, App>) -> Reply<QueueStatus> {
+    let (backend, token) = queue_session(&app).await?;
+    Ok(backend.queue_join(&token).await?)
+}
+
+#[tauri::command]
+async fn queue_status(app: State<'_, App>) -> Reply<QueueStatus> {
+    let (backend, token) = queue_session(&app).await?;
+    Ok(backend.queue_status(&token).await?)
+}
+
+#[tauri::command]
+async fn queue_leave(app: State<'_, App>) -> Reply<()> {
+    if let Ok((backend, token)) = queue_session(&app).await {
+        let _ = backend.queue_leave(&token).await;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn play(handle: AppHandle, app: State<'_, App>) -> Reply<()> {
     if app.update.lock().unwrap().busy() {
@@ -549,7 +598,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![overview, select_server, check_address, add_server, rename_server, remove_server,
-            trust_again, set_player_name, set_multiple_instances, set_allow_hosting, map_data, update_status, retry_update, open_logs, probe, sign_in, register, sign_in_discord, change_username, sign_out, change_password, social, play])
+            trust_again, set_player_name, set_multiple_instances, set_allow_hosting, map_data, update_status, retry_update, open_logs, probe, sign_in, register, sign_in_discord, change_username, sign_out, change_password, social, queue_join, queue_status, queue_leave, play])
         .run(tauri::generate_context!());
     if let Err(error) = built {
         log::write(format!("The window could not open: {error}"));
