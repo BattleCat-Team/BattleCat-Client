@@ -42,6 +42,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="crc_test.cpp" />
+    <ClCompile Include="frame_pacer_test.cpp" />
     <ClCompile Include="frontend_streaming_test.cpp" />
     <ClCompile Include="build_check_test.cpp" />
     <ClCompile Include="..\..\client\battlecatv2\src\game\frontend_streaming.cpp" />
