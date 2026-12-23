@@ -17,7 +17,7 @@ dates, server addresses and help happen.
 ## No money, anywhere
 
 Nobody makes money with BattleCat, in any part of the project. No donations,
-no paid servers, no premium features, no ads, no paid access to tests. It's a
+no pay-to-play servers, no premium features, no ads, no paid access. It's a
 preservation project done in our free time because we like the game.
 
 BattleCat is not affiliated with or endorsed by Ubisoft. XDefiant and its
