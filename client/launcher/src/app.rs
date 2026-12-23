@@ -263,7 +263,9 @@ fn prepare_hosting(handle: &AppHandle) {
     if let Some(running) = download.take() { running.abort(); }
     if !app.settings().allow_hosting { report(maps::Status::default()); return; }
     let Ok(installation) = Installation::find() else { return };
-    let data = host::directory(&installation).join("data");
+    let host_dir = host::directory(&installation);
+    let _ = host::ensure_extracted(&host_dir);
+    let data = host_dir.join("data");
     if !data.join("data-packs.json").is_file() { report(maps::Status::default()); return; }
     let Some(build) = installation.build() else { return };
     report(maps::Status { state: maps::State::Checking, ..Default::default() });

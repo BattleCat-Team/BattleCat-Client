@@ -33,11 +33,15 @@ call :copy "build\bin\Release\uplay_r264.dll" "uplay_r264.dll" || goto failed
 call :copy "client\package\BattlEye\BELauncher.ini" "BattlEye\BELauncher.ini" || goto failed
 call :copy "THIRD-PARTY-NOTICES.txt" "battlecat\licenses\THIRD_PARTY.txt" || goto failed
 if not defined BATTLECAT_SERVER_PROJECT goto done
-mkdir "%OUT%\battlecat\host\data" || goto failed
-call :copy "%BATTLECAT_SERVER_PROJECT%\THIRD-PARTY-NOTICES.txt" "battlecat\licenses\THIRD_PARTY_HOST.txt" || goto failed
-call :copy "build\cargo-host\release\battlecat-gameserver.exe" "battlecat\host\BattleCatHost.exe" || goto failed
-call :copy "%BATTLECAT_SERVER_PROJECT%\data\data-packs.json" "battlecat\host\data\data-packs.json" || goto failed
-for %%D in (builds content) do xcopy /e /i /q /y "%BATTLECAT_SERVER_PROJECT%\data\%%D" "%OUT%\battlecat\host\data\%%D" >nul || goto failed
+set "HOST_STAGE=%~dp0build\host-stage"
+if exist "%HOST_STAGE%" rmdir /s /q "%HOST_STAGE%"
+mkdir "%HOST_STAGE%\data" || goto failed
+copy /y "%BATTLECAT_SERVER_PROJECT%\THIRD-PARTY-NOTICES.txt" "%HOST_STAGE%\THIRD_PARTY_HOST.txt" >nul || goto failed
+copy /y "build\cargo-host\release\battlecat-gameserver.exe" "%HOST_STAGE%\BattleCatHost.exe" >nul || goto failed
+copy /y "%BATTLECAT_SERVER_PROJECT%\data\data-packs.json" "%HOST_STAGE%\data\data-packs.json" >nul || goto failed
+for %%D in (builds content) do xcopy /e /i /q /y "%BATTLECAT_SERVER_PROJECT%\data\%%D" "%HOST_STAGE%\data\%%D" >nul || goto failed
+tar.exe -a -cf "%OUT%\battlecat\host.zip" -C "%HOST_STAGE%" . || goto failed
+rmdir /s /q "%HOST_STAGE%"
 
 :done
 
