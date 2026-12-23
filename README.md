@@ -24,6 +24,12 @@ BattleCat is not affiliated with or endorsed by Ubisoft. XDefiant and its
 assets belong to Ubisoft. This repository contains no game files and never
 will: you need your own copy of the game.
 
+We have full respect for Ubisoft's intellectual property. If Ubisoft ever
+requests that this project be taken down, simply reach out to us directly on
+Discord (https://discord.gg/Q6hSpxJw79) or via GitHub — we will comply
+immediately, remove the project, and under no circumstances re-upload or
+redistribute it.
+
 ## What works
 
 Season 2 (`s02_65`) and Season 3 (`main_1963`, the final release). The client
