@@ -39,13 +39,9 @@
     <ClCompile Include="..\..\client\battlecatv2\src\game\build_check.cpp">
       <Filter>client\battlecatv2\src\game</Filter>
     </ClCompile>
-    <ClCompile Include="..\..\client\battlecatv2\src\game\frontend_streaming.cpp">
-      <Filter>client\battlecatv2\src\game</Filter>
-    </ClCompile>
     <ClCompile Include="build_check_test.cpp" />
     <ClCompile Include="crc_test.cpp" />
     <ClCompile Include="frame_pacer_test.cpp" />
-    <ClCompile Include="frontend_streaming_test.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\common\test.h">

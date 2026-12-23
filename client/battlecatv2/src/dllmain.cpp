@@ -7,7 +7,6 @@
 #include "game/build_check.h"
 #include "game/cert_bypass.h"
 #include "game/collision_patch.h"
-#include "game/frontend_streaming.h"
 #include "game/matchmaking_handoff.h"
 #include "game/hud_pawn_guard.h"
 #include "game/input_patch.h"
@@ -57,10 +56,6 @@ DWORD WINAPI Worker(LPVOID) {
     SignalRoutingReady();
 
     bc::Game::BuildCheck::Start(reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)), config.HasEndpoint());
-
-    if (bc::Settings::kFinishSupersededFrontendStreaming) {
-        bc::Game::FrontendStreaming::Start(reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)));
-    }
 
     if (bc::Settings::kResolveCrc) {
         const bool crcReady = bc::Crc::Bootstrap();
