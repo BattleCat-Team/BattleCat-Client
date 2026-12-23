@@ -90,9 +90,6 @@
     <ClCompile Include="src\game\frame_done.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
-    <ClCompile Include="src\game\frontend_streaming.cpp">
-      <Filter>src\game</Filter>
-    </ClCompile>
     <ClCompile Include="src\game\hud_pawn_guard.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
@@ -186,9 +183,6 @@
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\frame_pacer.h">
-      <Filter>src\game</Filter>
-    </ClInclude>
-    <ClInclude Include="src\game\frontend_streaming.h">
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\hud_pawn_guard.h">
