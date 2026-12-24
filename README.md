@@ -46,10 +46,11 @@ which one you have, even when it can't reach a server.
 Want two clients on one PC? Turn on **Multiple game instances** in the launcher
 settings and give the second one a different player name.
 
-On Linux the game runs under Proton with umu-launcher. `linux/build.sh` builds
-the launcher and the small Windows helpers Proton needs (Rust and MinGW-w64
-required), and `linux/umu-play.sh --name NAME --server URL` sets up a prefix and
-starts the game.
+On Linux the game runs under Proton with umu-launcher. There is no pre-built
+Linux package yet, so Linux users need to build the client themselves:
+`linux/build.sh` builds the launcher and the small Windows helpers Proton needs
+(Rust and MinGW-w64 required), and `linux/umu-play.sh --name NAME --server URL`
+sets up a prefix and starts the game.
 
 If something goes wrong, the logs are the first thing we'll ask for:
 
@@ -85,6 +86,7 @@ and test programs end up in `build\bin\Release`, the launcher in
 - `build\bin\Release\BattleCatV2.dll` as `inject\BattleCat.dll`
 - `uplay_r264.dll` and `upc_r2_loader64.dll` from `build\bin\Release`
 - `client\package\BattlEye\BELauncher.ini` as `BattlEye\BELauncher.ini`
+- the P2P host runtime as `battlecat\host.zip`
 - `THIRD-PARTY-NOTICES.txt` as `battlecat\licenses\THIRD_PARTY.txt`
 
 The tests are plain console programs in `build\bin\Release` that exit with the
