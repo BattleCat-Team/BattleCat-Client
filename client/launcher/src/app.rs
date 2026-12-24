@@ -7,7 +7,7 @@ use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager, State};
 use zeroize::Zeroize;
 
-use crate::backend::{Backend, IdentityChanged, Info, Mode, QueueStatus, ServerFull, UsernameChanges};
+use crate::backend::{Backend, Hosting, IdentityChanged, Info, Mode, QueueStatus, ServerFull, UsernameChanges};
 use crate::game::Installation;
 use crate::play::{self, stored_session, stored_user, version_allowed};
 use crate::servers::Server;
@@ -112,11 +112,12 @@ struct Overview {
 struct Entry {
     name: String,
     address: String,
+    prefer_p2p: bool,
 }
 
 impl Overview {
     fn of(settings: &Settings, player: Option<&str>) -> Self {
-        Self { servers: settings.servers.iter().map(|server| Entry { name: server.name.clone(), address: server.address.clone() }).collect(),
+        Self { servers: settings.servers.iter().map(|server| Entry { name: server.name.clone(), address: server.address.clone(), prefer_p2p: server.prefer_p2p }).collect(),
             selected: settings.server().address.clone(), player_name: player.unwrap_or(&settings.player_name).to_owned(),
             multiple_instances: settings.multiple_instances, allow_hosting: settings.allow_hosting, version: env!("CARGO_PKG_VERSION") }
     }
@@ -130,14 +131,16 @@ struct Probe {
     mode: Mode,
     registration: bool,
     supported: bool,
+    hosting: Hosting,
     user: Option<String>,
     username_changes: Option<UsernameChanges>,
 }
 
 impl Probe {
     fn of(address: &str, info: Info, user: Option<String>, username_changes: Option<UsernameChanges>) -> Self {
+        let hosting = info.effective_hosting();
         Self { address: address.to_owned(), supported: version_allowed(&info), name: info.name, mode: info.authentication.mode,
-            registration: info.authentication.registration_enabled, user, username_changes }
+            registration: info.authentication.registration_enabled, hosting, user, username_changes }
     }
 }
 
@@ -242,6 +245,15 @@ fn set_allow_hosting(handle: AppHandle, app: State<'_, App>, enabled: bool) -> R
     })?;
     prepare_hosting(&handle);
     Ok(overview)
+}
+
+#[tauri::command]
+fn set_server_p2p(app: State<'_, App>, address: String, enabled: bool) -> Reply<Overview> {
+    Ok(app.change(|settings| {
+        settings.servers.iter_mut().find(|server| server.address == address)
+            .context("This server is not in the list.")?.prefer_p2p = enabled;
+        Ok(())
+    })?)
 }
 
 #[tauri::command]
@@ -600,7 +612,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![overview, select_server, check_address, add_server, rename_server, remove_server,
-            trust_again, set_player_name, set_multiple_instances, set_allow_hosting, map_data, update_status, retry_update, open_logs, probe, sign_in, register, sign_in_discord, change_username, sign_out, change_password, social, queue_join, queue_status, queue_leave, play])
+            trust_again, set_player_name, set_multiple_instances, set_allow_hosting, set_server_p2p, map_data, update_status, retry_update, open_logs, probe, sign_in, register, sign_in_discord, change_username, sign_out, change_password, social, queue_join, queue_status, queue_leave, play])
         .run(tauri::generate_context!());
     if let Err(error) = built {
         log::write(format!("The window could not open: {error}"));

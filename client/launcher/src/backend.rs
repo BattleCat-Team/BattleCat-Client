@@ -17,6 +17,19 @@ pub enum Mode {
     Discord,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hosting {
+    #[serde(default = "default_true")]
+    pub dedicated: bool,
+    #[serde(default)]
+    pub p2p: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Info {
@@ -26,11 +39,22 @@ pub struct Info {
     pub authentication: Authentication,
     pub services: Services,
     #[serde(default)]
+    pub hosting: Option<Hosting>,
+    #[serde(default)]
     pub version: Option<String>,
     #[serde(default)]
     pub collision_improvements: bool,
     pub discord_url: Option<String>,
     pub github_url: Option<String>,
+}
+
+impl Info {
+    pub fn effective_hosting(&self) -> Hosting {
+        self.hosting.unwrap_or(Hosting {
+            dedicated: self.services.peer.is_none(),
+            p2p: self.services.peer.is_some(),
+        })
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -216,8 +240,9 @@ impl Backend {
         Ok(())
     }
 
-    pub async fn game_ticket(&self, token: &str) -> anyhow::Result<String> {
-        let reply: Ticket = self.call(Method::POST, "/revival/v1/auth/bootstrap-ticket", Some(json!({})), Some(token)).await?;
+    pub async fn game_ticket(&self, token: &str, p2p: bool) -> anyhow::Result<String> {
+        let body = if p2p { json!({ "p2p": true }) } else { json!({}) };
+        let reply: Ticket = self.call(Method::POST, "/revival/v1/auth/bootstrap-ticket", Some(body), Some(token)).await?;
         ensure!(!reply.ticket.is_empty() && reply.ticket.len() <= 4096, "The server sent an invalid game ticket.");
         Ok(reply.ticket)
     }

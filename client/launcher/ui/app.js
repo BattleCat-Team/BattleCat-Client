@@ -10,6 +10,7 @@ const ui = {
   notice: element("notice"),
   play: element("play"),
   playLabel: element("play-label"),
+  playP2p: element("play-p2p"),
   running: element("running"),
   social: element("social"),
   socialDialog: element("social-dialog"),
@@ -168,10 +169,30 @@ function renderView() {
   if (entry?.probe) {
     detail(details, "Access", MODES[entry.probe.mode]);
     if (entry.probe.mode === "accounts") detail(details, "Registration", entry.probe.registration ? "Open" : "Closed");
+    const h = entry.probe.hosting;
+    if (h) detail(details, "Hosting", h.dedicated && h.p2p ? "Dedicated & P2P" : h.p2p ? "Peer-to-peer" : "Dedicated");
     detail(details, "Game version", entry.probe.supported ? "Supported" : "Not supported");
   }
   detail(details, "Client", clientRelease()).id = "client-release";
   detail(details, "Launcher", overview.version);
+  const p2pToggle = part(body, "field", "p2p-toggle");
+  const isHybrid = Boolean(entry?.probe?.hosting?.dedicated && entry?.probe?.hosting?.p2p);
+  p2pToggle.hidden = !isHybrid;
+  if (isHybrid) {
+    const input = part(p2pToggle, "action", "p2p");
+    input.checked = Boolean(server.preferP2p);
+    input.addEventListener("change", async () => {
+      try {
+        overview = await invoke("set_server_p2p", { address: server.address, enabled: input.checked });
+        if (input.checked && queued) await leaveQueue();
+        say(ui.notice, "");
+      } catch (failure) {
+        input.checked = Boolean(selected().preferP2p);
+        say(ui.notice, failure.message, true);
+      }
+      updatePlay();
+    });
+  }
   ui.view.replaceChildren(head, body);
   ui.view.classList.toggle("enter", shown !== server.address);
   shown = server.address;
@@ -376,6 +397,9 @@ function updatePlay() {
     ui.play.dataset.state = starting || updating ? "starting" : playing ? "playing" : "ready";
     ui.playLabel.textContent = update.state === "checking" ? "Checking…" : updating ? "Updating…" : starting ? "Starting…" : playing ? "Playing" : "Play";
   }
+  const canSkipToP2p = Boolean(queued && queued.maxPlayers > 0 && probe?.hosting?.dedicated && probe?.hosting?.p2p);
+  ui.playP2p.hidden = !canSkipToP2p;
+  ui.playP2p.disabled = starting || updating;
   ui.social.disabled = !probe || (probe.mode !== "open" && !probe.user);
   if (ui.social.disabled || socialAddress !== overview.selected) ui.social.textContent = "Social";
   ui.running.hidden = !(running > 0 && overview.multipleInstances);
@@ -721,7 +745,11 @@ async function leaveQueue(silent = false) {
 function showQueueStatus(status) {
   queued = status;
   updatePlay();
-  say(ui.notice, `Server full (${status.active} / ${status.maxPlayers}) — Position #${status.position} in queue (of ${status.queueLength}). The game will start automatically when a spot opens.`);
+  if (status.maxPlayers === 0) {
+    say(ui.notice, `Server is in maintenance mode — Position #${status.position} in queue. The game will start automatically when maintenance ends.`);
+  } else {
+    say(ui.notice, `Server full (${status.active} / ${status.maxPlayers}) — Position #${status.position} in queue (of ${status.queueLength}). The game will start automatically when a spot opens.`);
+  }
 }
 
 async function pollQueue() {
@@ -786,6 +814,24 @@ ui.play.addEventListener("click", async () => {
     } else {
       say(ui.notice, failure.message, true);
     }
+  }
+  starting = false;
+  updatePlay();
+});
+
+ui.playP2p.addEventListener("click", async () => {
+  const server = selected();
+  starting = true;
+  updatePlay();
+  await leaveQueue(true);
+  try {
+    overview = await invoke("set_server_p2p", { address: server.address, enabled: true });
+    renderView();
+    say(ui.notice, "Switching to peer-to-peer mode…");
+    await invoke("play");
+    say(ui.notice, "");
+  } catch (failure) {
+    say(ui.notice, failure.message, true);
   }
   starting = false;
   updatePlay();

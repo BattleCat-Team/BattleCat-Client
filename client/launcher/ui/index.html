@@ -52,6 +52,7 @@
     <footer class="bar">
       <p id="notice" role="status"></p>
       <span id="running" class="running" hidden></span>
+      <button id="play-p2p" type="button" hidden>Play P2P (skip queue)</button>
       <button id="social" type="button" disabled>Social</button>
       <button id="play" class="play" type="button" data-state="ready" disabled>
         <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg>
@@ -194,6 +195,13 @@
       <section class="panel">
         <h3>Details</h3>
         <dl class="details" data-field="details"></dl>
+        <label class="switch" data-field="p2p-toggle" hidden>
+          <span class="switch-text">
+            <span>Peer-to-peer mode</span>
+            <span class="muted">Play on player-hosted matches and skip the dedicated queue.</span>
+          </span>
+          <input type="checkbox" role="switch" data-action="p2p">
+        </label>
       </section>
     </div>
   </template>

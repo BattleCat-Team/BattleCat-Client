@@ -83,7 +83,9 @@ pub async fn prepare(settings: &Settings, player: &str) -> anyhow::Result<(Start
     if let Some(detected) = installation.build().filter(|_| !any_build()) {
         ensure!(info.allowed_builds.contains(&detected), "This server does not support your game version.");
     }
-    if info.services.peer.is_some() {
+    let hosting = info.effective_hosting();
+    let use_p2p = info.services.peer.is_some() && hosting.p2p && (!hosting.dedicated || server.prefer_p2p);
+    if use_p2p {
         ensure!(build.is_some(), "Your game version is unknown.");
     }
     let mode = info.authentication.mode;
@@ -100,7 +102,7 @@ pub async fn prepare(settings: &Settings, player: &str) -> anyhow::Result<(Start
             (session.access_token, session.user)
         }
     };
-    let ticket = backend.game_ticket(&token).await?;
+    let ticket = backend.game_ticket(&token, use_p2p).await?;
     let (host, port) = server.endpoint();
     let mut variables = vec![
         ("BATTLECAT_USER_ID", user.id),
@@ -140,7 +142,7 @@ pub async fn prepare(settings: &Settings, player: &str) -> anyhow::Result<(Start
     let variables = variables.into_iter().map(|(key, value)| (key.to_owned(), value)).collect();
     let start = Start {
         installation,
-        service: info.services.peer,
+        service: if use_p2p { info.services.peer } else { None },
         build,
         token,
         allow_hosting: settings.allow_hosting,

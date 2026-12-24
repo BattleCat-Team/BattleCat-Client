@@ -29,6 +29,10 @@ impl TryFrom<String> for ProxyEndpoint {
     }
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Server {
@@ -36,17 +40,19 @@ pub struct Server {
     pub address: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<Identity>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub prefer_p2p: bool,
 }
 
 impl Server {
     pub fn local() -> Self {
-        Self { name: "Local server".into(), address: "https://127.0.0.1".into(), identity: None }
+        Self { name: "Local server".into(), address: "https://127.0.0.1".into(), identity: None, prefer_p2p: false }
     }
 
     pub fn new(name: &str, address: &str) -> anyhow::Result<Self> {
         let name = name.trim();
         ensure!(!name.is_empty() && name.chars().count() <= 40 && !name.chars().any(char::is_control), "Enter a server name of up to 40 characters.");
-        Ok(Self { name: name.into(), address: origin(address)?, identity: None })
+        Ok(Self { name: name.into(), address: origin(address)?, identity: None, prefer_p2p: false })
     }
 
     pub fn endpoint(&self) -> (String, u16) {
