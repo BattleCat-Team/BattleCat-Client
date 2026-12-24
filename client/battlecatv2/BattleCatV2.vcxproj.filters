@@ -90,13 +90,7 @@
     <ClCompile Include="src\game\frame_done.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
-    <ClCompile Include="src\game\hud_pawn_guard.cpp">
-      <Filter>src\game</Filter>
-    </ClCompile>
     <ClCompile Include="src\game\input_patch.cpp">
-      <Filter>src\game</Filter>
-    </ClCompile>
-    <ClCompile Include="src\game\matchmaking_handoff.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
     <ClCompile Include="src\game\netcode_patch.cpp">
@@ -185,13 +179,7 @@
     <ClInclude Include="src\game\frame_pacer.h">
       <Filter>src\game</Filter>
     </ClInclude>
-    <ClInclude Include="src\game\hud_pawn_guard.h">
-      <Filter>src\game</Filter>
-    </ClInclude>
     <ClInclude Include="src\game\input_patch.h">
-      <Filter>src\game</Filter>
-    </ClInclude>
-    <ClInclude Include="src\game\matchmaking_handoff.h">
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\netcode_patch.h">
