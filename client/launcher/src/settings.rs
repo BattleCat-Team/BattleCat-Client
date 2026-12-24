@@ -20,6 +20,9 @@ pub struct Settings {
     /// Matches for other players may run on this PC when connected to a peer-to-peer server.
     #[serde(default = "yes")]
     pub allow_hosting: bool,
+    /// Low-latency mouse and frame pacing fixes in BattleCat.dll.
+    #[serde(default = "yes")]
+    pub input_fix: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install_language: Option<String>,
 }
@@ -30,7 +33,7 @@ impl Default for Settings {
     fn default() -> Self {
         let local = Server::local();
         Self { selected: local.address.clone(), servers: vec![local], player_name: DEFAULT_PLAYER_NAME.into(), multiple_instances: false,
-            allow_hosting: true, install_language: None }
+            allow_hosting: true, input_fix: true, install_language: None }
     }
 }
 

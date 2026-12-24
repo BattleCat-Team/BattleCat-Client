@@ -20,6 +20,7 @@ struct Values {
     std::wstring proxyListHost;
     uint16_t proxyListPort = 0;
     bool collisionImprovements = false;
+    bool inputFix = true;
     std::wstring allowedBuilds;
     bool anyBuild = false;
 

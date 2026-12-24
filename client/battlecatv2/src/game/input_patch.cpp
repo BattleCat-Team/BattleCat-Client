@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdint>
 #include <limits>
+#include "config/config.h"
 #include "crc/bootstrap.h"
 #include "crc/memory.h"
 #include "game/frame_done.h"
@@ -300,6 +301,10 @@ bool Install(const Site& site, T detour, T* original) {
 }  // namespace
 
 void InstallInputPatch() {
+    if (!Config::Get().inputFix) {
+        Log::Message(Log::Level::Info, "Input", "%s", BC_XOR("Mouse input fixes disabled by launcher setting").c_str());
+        return;
+    }
     if (Crc::g_imageBase == 0 || Crc::g_repatch == nullptr) {
         Log::Message(Log::Level::Warn, "Input", "%s", BC_XOR("Mouse input fixes skipped: tamper protection is not ready").c_str());
         return;

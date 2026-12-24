@@ -117,6 +117,7 @@ pub async fn prepare(settings: &Settings, player: &str) -> anyhow::Result<(Start
         ("BATTLECAT_PROXY_LIST_HOST", info.services.proxy_list.host.clone()),
         ("BATTLECAT_PROXY_LIST_PORT", info.services.proxy_list.port.to_string()),
         ("BATTLECAT_COLLISION_IMPROVEMENTS", info.collision_improvements.to_string()),
+        ("BATTLECAT_INPUT_FIX", settings.input_fix.to_string()),
         ("BATTLECAT_ALLOWED_BUILDS", info.allowed_builds.join(",")),
     ];
     if let Some(Identity::Key(key)) = &identity {

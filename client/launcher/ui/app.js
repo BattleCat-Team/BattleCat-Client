@@ -30,6 +30,7 @@ const ui = {
   settingsDialog: element("settings-dialog"),
   multiple: element("multiple"),
   hosting: element("hosting"),
+  inputFix: element("input-fix"),
   mapData: element("map-data"),
   settingsNotice: element("settings-notice"),
   usernameDialog: element("username-dialog"),
@@ -645,6 +646,7 @@ ui.confirm.addEventListener("submit", async (event) => {
 element("settings").addEventListener("click", () => {
   ui.multiple.checked = overview.multipleInstances;
   ui.hosting.checked = overview.allowHosting;
+  ui.inputFix.checked = overview.inputFix;
   element("version").textContent = overview.version;
   say(ui.settingsNotice, "");
   show(ui.settingsDialog);
@@ -665,6 +667,15 @@ ui.hosting.addEventListener("change", async () => {
     overview = await invoke("set_allow_hosting", { enabled: ui.hosting.checked });
   } catch (failure) {
     ui.hosting.checked = overview.allowHosting;
+    say(ui.settingsNotice, failure.message, true);
+  }
+});
+
+ui.inputFix.addEventListener("change", async () => {
+  try {
+    overview = await invoke("set_input_fix", { enabled: ui.inputFix.checked });
+  } catch (failure) {
+    ui.inputFix.checked = overview.inputFix;
     say(ui.settingsNotice, failure.message, true);
   }
 });

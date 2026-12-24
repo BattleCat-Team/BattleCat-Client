@@ -49,6 +49,7 @@ void Load() {
     g_values.proxyListHost = ReadString(L"BATTLECAT_PROXY_LIST_HOST");
     g_values.proxyListPort = ReadPort(L"BATTLECAT_PROXY_LIST_PORT", Settings::kDefaultProxyListPort);
     g_values.collisionImprovements = ReadString(L"BATTLECAT_COLLISION_IMPROVEMENTS") == L"true";
+    g_values.inputFix = ReadString(L"BATTLECAT_INPUT_FIX") != L"false";
     g_values.allowedBuilds = ReadString(L"BATTLECAT_ALLOWED_BUILDS");
     g_values.anyBuild = ReadString(L"BATTLECAT_DEBUG_ANY_BUILD") == L"1";
 }

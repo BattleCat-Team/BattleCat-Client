@@ -104,6 +104,7 @@ struct Overview {
     player_name: String,
     multiple_instances: bool,
     allow_hosting: bool,
+    input_fix: bool,
     version: &'static str,
 }
 
@@ -119,7 +120,7 @@ impl Overview {
     fn of(settings: &Settings, player: Option<&str>) -> Self {
         Self { servers: settings.servers.iter().map(|server| Entry { name: server.name.clone(), address: server.address.clone(), prefer_p2p: server.prefer_p2p }).collect(),
             selected: settings.server().address.clone(), player_name: player.unwrap_or(&settings.player_name).to_owned(),
-            multiple_instances: settings.multiple_instances, allow_hosting: settings.allow_hosting, version: env!("CARGO_PKG_VERSION") }
+            multiple_instances: settings.multiple_instances, allow_hosting: settings.allow_hosting, input_fix: settings.input_fix, version: env!("CARGO_PKG_VERSION") }
     }
 }
 
@@ -245,6 +246,14 @@ fn set_allow_hosting(handle: AppHandle, app: State<'_, App>, enabled: bool) -> R
     })?;
     prepare_hosting(&handle);
     Ok(overview)
+}
+
+#[tauri::command]
+fn set_input_fix(app: State<'_, App>, enabled: bool) -> Reply<Overview> {
+    Ok(app.change(|settings| {
+        settings.input_fix = enabled;
+        Ok(())
+    })?)
 }
 
 #[tauri::command]
@@ -612,7 +621,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![overview, select_server, check_address, add_server, rename_server, remove_server,
-            trust_again, set_player_name, set_multiple_instances, set_allow_hosting, set_server_p2p, map_data, update_status, retry_update, open_logs, probe, sign_in, register, sign_in_discord, change_username, sign_out, change_password, social, queue_join, queue_status, queue_leave, play])
+            trust_again, set_player_name, set_multiple_instances, set_allow_hosting, set_input_fix, set_server_p2p, map_data, update_status, retry_update, open_logs, probe, sign_in, register, sign_in_discord, change_username, sign_out, change_password, social, queue_join, queue_status, queue_leave, play])
         .run(tauri::generate_context!());
     if let Err(error) = built {
         log::write(format!("The window could not open: {error}"));
