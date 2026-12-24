@@ -175,9 +175,18 @@ function renderView() {
   }
   detail(details, "Client", clientRelease()).id = "client-release";
   detail(details, "Launcher", overview.version);
+  const p2pPanel = part(body, "field", "p2p-panel");
   const p2pToggle = part(body, "field", "p2p-toggle");
+  const p2pWarning = part(body, "field", "p2p-warning");
+  const hasP2p = Boolean(entry?.probe?.hosting?.p2p);
   const isHybrid = Boolean(entry?.probe?.hosting?.dedicated && entry?.probe?.hosting?.p2p);
+  p2pPanel.hidden = !hasP2p;
   p2pToggle.hidden = !isHybrid;
+  if (hasP2p) {
+    p2pWarning.textContent = isHybrid
+      ? "Privacy notice: In peer-to-peer matches, players connect directly to the match host, which exposes your IP address to other players in the match. Keep this off for dedicated servers, or use a VPN if you want to keep your IP private."
+      : "Privacy notice: This server uses peer-to-peer matches where players connect directly to the match host, which exposes your IP address to other players in the match. Use a VPN if you want to keep your IP private.";
+  }
   if (isHybrid) {
     const input = part(p2pToggle, "action", "p2p");
     input.checked = Boolean(server.preferP2p);

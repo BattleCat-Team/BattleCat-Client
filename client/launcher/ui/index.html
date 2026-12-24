@@ -195,13 +195,17 @@
       <section class="panel">
         <h3>Details</h3>
         <dl class="details" data-field="details"></dl>
+      </section>
+      <section class="panel panel-wide" data-field="p2p-panel" hidden>
+        <h3>Peer-to-peer</h3>
         <label class="switch" data-field="p2p-toggle" hidden>
           <span class="switch-text">
-            <span>Peer-to-peer mode</span>
-            <span class="muted">Play on player-hosted matches and skip the dedicated queue.</span>
+            <span>Use peer-to-peer mode</span>
+            <span class="muted">Play on player-hosted matches and skip the dedicated server queue.</span>
           </span>
           <input type="checkbox" role="switch" data-action="p2p">
         </label>
+        <p class="p2p-warning" data-field="p2p-warning"></p>
       </section>
     </div>
   </template>
