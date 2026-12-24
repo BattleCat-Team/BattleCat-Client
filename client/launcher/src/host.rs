@@ -106,18 +106,32 @@ pub fn ensure_extracted(directory: &Path) -> anyhow::Result<()> {
     // Remove bundled static trees before extracting so deleted files do not linger, while keeping map packs.
     let _ = fs::remove_dir_all(directory.join("data").join("builds"));
     let _ = fs::remove_dir_all(directory.join("data").join("content"));
-    let mut command = Command::new(if cfg!(windows) { "tar.exe" } else { "tar" });
-    command.arg("-xf").arg(&archive).arg("-C").arg(directory).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    let output = command.output().context("Could not extract host.zip.")?;
-    if !output.status.success() {
-        let detail = String::from_utf8_lossy(&output.stderr);
-        bail!("Could not extract host.zip: {}", detail.trim());
+    let file = fs::File::open(&archive).context("Could not open host.zip.")?;
+    let mut zip = zip::ZipArchive::new(file).context("Could not read host.zip.")?;
+    let mut total_bytes: u64 = 0;
+    const MAX_BUNDLE_BYTES: u64 = 128 * 1024 * 1024;
+    for index in 0..zip.len() {
+        let mut entry = zip.by_index(index).context("Could not read host.zip entry.")?;
+        let Some(relative) = entry.enclosed_name() else {
+            bail!("host.zip contains an invalid path.");
+        };
+        if entry.is_symlink() {
+            bail!("host.zip contains an unsupported symlink.");
+        }
+        let target = directory.join(relative);
+        if entry.is_dir() {
+            fs::create_dir_all(&target).context("Could not create folder from host.zip.")?;
+        } else {
+            total_bytes = total_bytes.saturating_add(entry.size());
+            if total_bytes > MAX_BUNDLE_BYTES {
+                bail!("host.zip exceeds the maximum allowed size.");
+            }
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent).context("Could not create folder from host.zip.")?;
+            }
+            let mut out = fs::File::create(&target).with_context(|| format!("Could not write {}.", target.display()))?;
+            std::io::copy(&mut entry, &mut out).with_context(|| format!("Could not extract {}.", target.display()))?;
+        }
     }
     fs::write(&stamp, format!("{digest}\n")).context("Could not record host bundle version.")?;
     log::write("Extracted P2P host bundle from host.zip.");
@@ -129,10 +143,24 @@ mod tests {
     use super::*;
 
     fn pack_zip(src: &Path, dst: &Path) {
-        let status = Command::new(if cfg!(windows) { "tar.exe" } else { "tar" })
-            .arg("-a").arg("-cf").arg(dst).arg("-C").arg(src).arg(".")
-            .status().expect("tar");
-        assert!(status.success(), "tar failed to create zip");
+        let file = fs::File::create(dst).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        fn add_dir(base: &Path, dir: &Path, writer: &mut zip::ZipWriter<fs::File>, options: zip::write::SimpleFileOptions) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let entry = entry.unwrap();
+                let path = entry.path();
+                let rel = path.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/");
+                if path.is_dir() {
+                    add_dir(base, &path, writer, options);
+                } else {
+                    writer.start_file(rel, options).unwrap();
+                    writer.write_all(&fs::read(&path).unwrap()).unwrap();
+                }
+            }
+        }
+        add_dir(src, src, &mut writer, options);
+        writer.finish().unwrap();
     }
 
     #[test]
