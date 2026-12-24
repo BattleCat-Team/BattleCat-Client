@@ -184,8 +184,8 @@ function renderView() {
   p2pToggle.hidden = !isHybrid;
   if (hasP2p) {
     p2pWarning.textContent = isHybrid
-      ? "Privacy notice: In peer-to-peer matches, players connect directly to the match host, which exposes your IP address to other players in the match. Keep this off for dedicated servers, or use a VPN if you want to keep your IP private."
-      : "Privacy notice: This server uses peer-to-peer matches where players connect directly to the match host, which exposes your IP address to other players in the match. Use a VPN if you want to keep your IP private.";
+      ? "Privacy notice: Peer-to-peer connects directly to the match host, exposing your IP address to other players in the match. While off, you play on dedicated servers and never host."
+      : "Privacy notice: This server uses peer-to-peer matches, which expose your IP address to other players in the match. Use a VPN if you want to keep your IP private.";
   }
   if (isHybrid) {
     const input = part(p2pToggle, "action", "p2p");

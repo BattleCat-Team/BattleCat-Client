@@ -163,8 +163,8 @@
     </label>
     <label class="switch">
       <span class="switch-text">
-        <span>Allow hosting (peer-to-peer servers)</span>
-        <span class="muted">On peer-to-peer servers, your PC can host matches you play in, which uses some upload bandwidth.</span>
+        <span>Allow hosting (peer-to-peer)</span>
+        <span class="muted">Let your PC host matches when playing in peer-to-peer mode (uses upload bandwidth; inactive on dedicated servers).</span>
         <span id="map-data" class="muted" role="status"></span>
       </span>
       <input id="hosting" type="checkbox" role="switch">
@@ -188,24 +188,26 @@
 
   <template id="server-body">
     <div class="panels">
-      <section class="panel">
-        <h3>Account</h3>
-        <div data-field="account"></div>
-      </section>
+      <div class="panel-column">
+        <section class="panel">
+          <h3>Account</h3>
+          <div data-field="account"></div>
+        </section>
+        <section class="panel" data-field="p2p-panel" hidden>
+          <h3>Peer-to-peer</h3>
+          <label class="switch" data-field="p2p-toggle" hidden>
+            <span class="switch-text">
+              <span>Use peer-to-peer mode</span>
+              <span class="muted">Join player-hosted matches and skip the dedicated queue.</span>
+            </span>
+            <input type="checkbox" role="switch" data-action="p2p">
+          </label>
+          <p class="p2p-warning" data-field="p2p-warning"></p>
+        </section>
+      </div>
       <section class="panel">
         <h3>Details</h3>
         <dl class="details" data-field="details"></dl>
-      </section>
-      <section class="panel panel-wide" data-field="p2p-panel" hidden>
-        <h3>Peer-to-peer</h3>
-        <label class="switch" data-field="p2p-toggle" hidden>
-          <span class="switch-text">
-            <span>Use peer-to-peer mode</span>
-            <span class="muted">Play on player-hosted matches and skip the dedicated server queue.</span>
-          </span>
-          <input type="checkbox" role="switch" data-action="p2p">
-        </label>
-        <p class="p2p-warning" data-field="p2p-warning"></p>
       </section>
     </div>
   </template>
