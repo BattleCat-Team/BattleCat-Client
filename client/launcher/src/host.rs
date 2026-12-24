@@ -8,7 +8,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Duration;
 
-use anyhow::{Context, bail, ensure};
+use anyhow::{Context, bail};
 use sha2::{Digest, Sha256};
 
 use crate::backend::PeerService;
@@ -42,8 +42,7 @@ impl Host {
     pub fn start(installation: &Installation, service: &PeerService, build: &str, token: &str, allow_hosting: bool) -> anyhow::Result<Self> {
         let directory = directory(installation);
         ensure_extracted(&directory)?;
-        let program = directory.join(PROGRAM);
-        ensure!(program.is_file(), "BattleCat files are missing. Copy everything from output/client into the game folder again.");
+        let program = find_program(&directory)?;
         let logs = settings::directory().join("host");
         let mut command = Command::new(program);
         command.arg("peer").args(["--server", &format!("{}:{}", service.address.host, service.address.port), "--key", &service.key, "--build", build])
@@ -86,6 +85,37 @@ impl Host {
     }
 }
 
+fn find_program(directory: &Path) -> anyhow::Result<PathBuf> {
+    let direct = directory.join(PROGRAM);
+    if direct.is_file() {
+        return Ok(direct);
+    }
+    #[cfg(not(windows))]
+    {
+        let mut candidates = Vec::new();
+        if let Some(dir) = std::env::var_os("BATTLECAT_LINUX_HELPERS").filter(|v| !v.is_empty()) {
+            candidates.push(PathBuf::from(dir).join(PROGRAM));
+        }
+        let launcher_dir = crate::game::launcher_directory();
+        candidates.push(launcher_dir.join(PROGRAM));
+        if let Some(parent) = launcher_dir.parent() {
+            candidates.push(parent.join("linux").join(PROGRAM));
+            if let Some(grand) = parent.parent() {
+                candidates.push(grand.join("linux").join(PROGRAM));
+            }
+        }
+        candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/linux").join(PROGRAM));
+        for candidate in candidates {
+            if candidate.is_file() {
+                return Ok(candidate);
+            }
+        }
+        bail!("Linux P2P host ({PROGRAM}) is missing. Run linux/build.sh with BattleCat-Server available and copy {PROGRAM} into battlecat/host/.");
+    }
+    #[cfg(windows)]
+    bail!("BattleCat files are missing. Copy everything from output/client into the game folder again.");
+}
+
 fn errors(logs: &Path) -> Stdio {
     fs::create_dir_all(logs).and_then(|_| fs::File::create(logs.join("errors.log"))).map_or_else(|_| Stdio::null(), Stdio::from)
 }
@@ -97,9 +127,12 @@ pub fn ensure_extracted(directory: &Path) -> anyhow::Result<()> {
     if !archive.is_file() { return Ok(()); }
     let digest = format!("{:x}", Sha256::digest(fs::read(&archive).context("Could not read host.zip.")?));
     let stamp = directory.join(".bundle-sha256");
-    if directory.join(PROGRAM).is_file()
-        && fs::read_to_string(&stamp).ok().is_some_and(|saved| saved.trim() == digest)
-    {
+    let extracted = if cfg!(windows) {
+        directory.join(PROGRAM).is_file()
+    } else {
+        directory.join(PROGRAM).is_file() || directory.join("data").join("data-packs.json").is_file()
+    };
+    if extracted && fs::read_to_string(&stamp).ok().is_some_and(|saved| saved.trim() == digest) {
         return Ok(());
     }
     fs::create_dir_all(directory).context("Could not create host folder.")?;
@@ -131,6 +164,11 @@ pub fn ensure_extracted(directory: &Path) -> anyhow::Result<()> {
             }
             let mut out = fs::File::create(&target).with_context(|| format!("Could not write {}.", target.display()))?;
             std::io::copy(&mut entry, &mut out).with_context(|| format!("Could not extract {}.", target.display()))?;
+            #[cfg(unix)]
+            if let Some(mode) = entry.unix_mode() {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(&target, fs::Permissions::from_mode(mode));
+            }
         }
     }
     fs::write(&stamp, format!("{digest}\n")).context("Could not record host bundle version.")?;

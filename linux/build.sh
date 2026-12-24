@@ -21,4 +21,20 @@ mkdir -p "$ROOT/build/cargo/release"
 cp "$ROOT/client/launcher/target/release/battlecat-launcher" "$ROOT/build/cargo/release/.battlecat-launcher.tmp"
 mv "$ROOT/build/cargo/release/.battlecat-launcher.tmp" "$ROOT/build/cargo/release/battlecat-launcher"
 
+SERVER_PROJECT="${BATTLECAT_SERVER_PROJECT:-}"
+if [[ -z "$SERVER_PROJECT" && -f "$ROOT/../BattleCat (Server)/server/gameserver/Cargo.toml" ]]; then
+  SERVER_PROJECT="$ROOT/../BattleCat (Server)"
+elif [[ -z "$SERVER_PROJECT" && -f "$ROOT/../BattleCat-Server/server/gameserver/Cargo.toml" ]]; then
+  SERVER_PROJECT="$ROOT/../BattleCat-Server"
+fi
+if [[ -n "$SERVER_PROJECT" ]]; then
+  echo "Building the Linux P2P host program..."
+  cargo build --release --locked --manifest-path "$SERVER_PROJECT/server/gameserver/Cargo.toml" --target-dir "$ROOT/build/cargo-host"
+  mkdir -p "$ROOT/build/linux"
+  cp "$ROOT/build/cargo-host/release/battlecat-gameserver" "$ROOT/build/linux/.battlecat-host.tmp"
+  mv "$ROOT/build/linux/.battlecat-host.tmp" "$ROOT/build/linux/battlecat-host"
+else
+  echo "BattleCat-Server not found alongside this repo (set BATTLECAT_SERVER_PROJECT to build battlecat-host)." >&2
+fi
+
 echo "Ready: copy the Windows-built client files into your game folder, then play with linux/umu-play.sh."
