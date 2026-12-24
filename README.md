@@ -26,25 +26,26 @@ will: you need your own copy of the game.
 
 We have full respect for Ubisoft's intellectual property. If Ubisoft ever
 requests that this project be taken down, simply reach out to us directly on
-Discord (https://discord.gg/Q6hSpxJw79) or via GitHub — we will comply
+Discord (https://discord.gg/Q6hSpxJw79) or via GitHub - we will comply
 immediately, remove the project, and under no circumstances re-upload or
 redistribute it.
 
 ## What works
 
-Season 2 (`s02_65`) and Season 3 (`main_1963`, the final release). The client
-reads the game's build from the executable itself and tells you in the log
-which one you have, even when it can't reach a server.
+Season 3 (`main_1963`, the final release) only. Support for Season 2 (`s02_65`)
+is already 50% done and on its way.
 
 ## Playing
 
-1. Copy the **contents** of a BattleCat client package into your game folder,
-   next to `XDefiant.exe`, keeping the subfolders.
-2. Start `BattleCatLauncher.exe` from the game folder, add a server with
-   **Add server**, and press **Play**.
-
-Want two clients on one PC? Turn on **Multiple game instances** in the launcher
-settings and give the second one a different player name.
+1. **Download `BattleCat-Client.zip`** from the releases in our assets repo [here](https://github.com/BattleCat-Team/BattleCat-Assets/releases/tag/base_release)
+2. **Extract the contents** of the ZIP directly into your XDefiant game folder - right next to `XDefiant.exe`
+   - Keep the folder structure intact (`battlecat`, `BattlEye`, `inject`, etc.) and **replace** existing files
+3. **Run `BattleCatLauncher.exe`** from your game folder (if you want you can also add a shortcut to your desktop)
+   - **Auto-updates:** The launcher has a built-in auto-updater, so you only need to download this ZIP once. Whenever we release a new update, just restart the launcher and it will update itself
+4. **Add the official server:**
+   - Click **+ Add server** in the bottom-left corner
+   - Enter `45.94.31.65` and click **Check**, then **Add server**
+5. **Sign in with Discord** and click **Play**!
 
 On Linux the game runs under Proton with umu-launcher. There is no pre-built
 Linux package yet, so Linux users need to build the client themselves:
@@ -96,6 +97,8 @@ argument). The launcher's tests run with
 
 ## License
 
-The libraries we use and their licenses are listed in
-[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). BattleCat's own code
-doesn't have a license yet.
+## License
+
+BattleCat's own code is licensed under the GNU General Public License v3.0
+([LICENSE](LICENSE)). Third-party libraries and their licenses are listed in
+[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
