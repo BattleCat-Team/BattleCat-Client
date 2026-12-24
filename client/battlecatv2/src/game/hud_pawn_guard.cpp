@@ -20,6 +20,7 @@ namespace {
 // read 0x1D318 and crashed about 14 seconds after a match ended. Retail never reached this with
 // no character. The update below is the same sequence with a null check; with no character the
 // flag is left unchanged.
+
 constexpr uint32_t kSiteRva = 0x2110377;    // movzx eax, byte ptr [r13+1D318h] ...
 constexpr uint32_t kResumeRva = 0x2110390;  // mov r12, [rsp+...] (function epilogue)
 constexpr std::array<uint8_t, 25> kOriginal{

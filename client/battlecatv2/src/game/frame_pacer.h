@@ -7,17 +7,8 @@
 
 namespace bc::Game {
 
-// Decides when a frame reads the mouse while the graphics card sets the pace.
-//
-// Every frame then waits for the card before it is presented, and that wait makes its input old.
-// The pacer reads the input at the rhythm the frames are presented in, shifted until only a small
-// wait is left. The wait itself stays, so the card never runs dry. Correcting the delay instead of
-// the rhythm swings back and forth: the queue shows a change only some frames later.
-//
-// Times are in milliseconds. Main thread only.
 class FramePacer {
 public:
-    // A frame was released to be presented at this time, after waiting this long.
     void AddFrame(double released, double waited) {
         if (hasReleased_) {
             Push(intervals_, intervalCount_, released - lastReleased_);
@@ -27,7 +18,6 @@ public:
         Push(waits_, waitCount_, waited);
         idleFrames_ = 0;
 
-        // Without a wait the graphics card is not the limit, or the pacer holds it up.
         starved_ = waited < kNoWait ? starved_ + 1 : 0;
         if (starved_ >= kStarvedFrames) {
             Restart();
@@ -35,7 +25,6 @@ public:
         }
     }
 
-    // When the frame that is ready now should read its input; never before now.
     double NextRead(double now) {
         if (++idleFrames_ > kIdleFrames) {  // loading or minimized
             Restart();
@@ -54,7 +43,6 @@ public:
         return read;
     }
 
-    // Whether the graphics card sets the pace.
     bool Limited() const {
         return freeFrames_ == 0 && idleFrames_ < kIdleFrames && intervalCount_ >= kMinIntervals && Shortest() > kNoWait;
     }
@@ -72,7 +60,6 @@ private:
     static constexpr int kIdleFrames = 4;
     static constexpr std::size_t kMinIntervals = 4;
 
-    // The average of the middle half, so that a hitch does not count.
     double Interval() const {
         auto sorted = intervals_;
         std::sort(sorted.begin(), sorted.begin() + intervalCount_);
@@ -114,8 +101,6 @@ private:
     int idleFrames_ = 0;
 };
 
-// Tells whether the whole work for a frame fits between two refreshes of the screen. Then a frame can
-// start right after the last one was shown and still make the next refresh.
 class RefreshFit {
 public:
     void AddFrame(double work, double refresh) {
@@ -124,7 +109,6 @@ public:
         fits_ = refresh_ > 0 && work_ < (fits_ ? kRoomToStay : kRoom) * refresh_;
     }
 
-    // The part that the main thread needs, and whether the graphics card was done by then.
     void AddProcessor(double work, bool graphicsDone) {
         processor_ += kProcessorGain * ((graphicsDone ? work : 0) - processor_);
         busy_ = refresh_ > 0 && processor_ > (busy_ ? kIdleAgain : kBusy) * refresh_;
@@ -134,12 +118,10 @@ public:
         return fits_ && !busy_;
     }
 
-    // How long after a refresh the frame can start, with room for one that takes longer.
     double Spare() const {
         return Fits() ? (std::max)(refresh_ - work_ - (std::max)(kMinRoom, kRoomShare * work_), 0.0) : 0;
     }
 
-    // The main thread alone takes about as long as a refresh.
     bool ProcessorBusy() const {
         return busy_;
     }

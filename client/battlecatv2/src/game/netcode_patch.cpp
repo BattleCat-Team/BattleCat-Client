@@ -22,7 +22,7 @@ namespace bc::Game {
 
 namespace {
 
-// Season 3 (main_1963) RVAs verified in IDA against XDefiant_dump.exe (imagebase 0x7ff72b050000).
+// Season 3 (main_1963)
 constexpr uint32_t kGatherInputRecordsRva = 0xF7EEA0;   // sub_7FF72BFCEEA0
 constexpr uint32_t kBuildStream4BatchRva = 0xFA0740;    // sub_7FF72BFF0740
 constexpr uint32_t kStreamImplSendRva = 0x2CE7C0;       // harbour::keel::Stream::Impl::send

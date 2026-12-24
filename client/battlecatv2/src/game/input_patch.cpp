@@ -25,7 +25,7 @@ struct Site {
     Signature bytes;
 };
 
-// Season 3 (main_1963).
+// Season 3 (main_1963)
 constexpr Site kWindowMessage{0x3322aa0, {0x48, 0x8b, 0xc4, 0x48, 0x89, 0x50, 0x10, 0x48, 0x89, 0x48, 0x08, 0x55}};
 constexpr Site kHandOverInput{0x32b3270, {0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x6c, 0x24, 0x18, 0x56, 0x57}};
 constexpr Site kReadInput{0x32aacc0, {0x48, 0x8b, 0xc4, 0x55, 0x56, 0x41, 0x57, 0x48, 0x8d, 0x68, 0xa1, 0x48}};
@@ -33,14 +33,6 @@ constexpr Site kFrame{0x499140, {0x48, 0x8b, 0xc4, 0x48, 0x89, 0x48, 0x08, 0x55,
 constexpr Site kWaitAndPresent{0x343cfa0, {0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x6c, 0x24, 0x18, 0x57, 0x48}};
 constexpr Site kWaitForDisplay{0x343d0e0, {0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48}};
 constexpr Site kPresent{0x34288b0, {0x4c, 0x8b, 0xdc, 0x53, 0x41, 0x56, 0x48, 0x81, 0xec, 0xa8, 0x00, 0x00}};
-
-// ---- Mouse packets are handed over while they keep coming
-//
-// The window thread queues every message and hands the queue to the main thread only once
-// PeekMessage finds nothing more. A mouse above 1000 Hz can keep it from ever running dry: packets
-// of a real one came up to 9 ms late, and at a steady 4000 Hz the view stood still for seconds.
-// The queue is now also handed over after a mouse packet, at most once per interval. The hand-over
-// takes the game's own lock and already ran on this thread.
 
 constexpr int64_t kHandOverIntervalUs = 500;
 
@@ -64,21 +56,6 @@ int64_t __fastcall HookWindowMessage(int64_t a1, int64_t a2, int64_t message, in
     }
     return result;
 }
-
-// ---- The mouse is read after the waits of a frame, not before
-//
-// A frame can wait twice after its mouse input was read, and the picture is late by both:
-//
-// - With DirectX 11 a finished frame is presented by the main thread, and that only gets to it in
-//   the next frame: after the sleep of the frame rate limit and after the next read. At 60 fps the
-//   work took 2 ms and the picture went out after 16. Here the main thread presents the frame as
-//   soon as it is finished and does the limit's sleep itself, all before the next read. The game's
-//   own wait function presents finished frames while it waits; it gets a timer to wait for.
-//   With DirectX 12 the render thread presents at once.
-// - With "Reduce Latency" on, the game waits for the graphics card right before Present. That wait
-//   stays where it is but is timed, and FramePacer moves the read closer to it. (Doing the whole
-//   wait before the read is simpler, but cost a quarter of the frame rate with DirectX 12 when
-//   processor and graphics card were both busy.)
 
 constexpr size_t kWaitHandleOffset = 0x70;
 constexpr size_t kReduceLatencyOffset = 0x48;
@@ -112,7 +89,6 @@ double g_ticksPerMs = 0;
 int64_t g_firstTick = 0;
 std::atomic<DWORD> g_mainThread{0};
 
-// Main thread only.
 HANDLE g_timer = nullptr;
 HANDLE g_presentTimer = nullptr;
 FramePacer g_pacer;
@@ -131,7 +107,6 @@ double g_limitInterval = 0;   // 0: no limit
 double g_nextFrame = 0;       // when the limit lets the next frame go
 bool g_presentingEarly = false;
 
-// From the thread that presents to the main thread.
 SRWLOCK g_framesLock = SRWLOCK_INIT;
 std::array<PresentedFrame, 8> g_frames{};
 size_t g_frameCount = 0;
@@ -162,7 +137,6 @@ bool PresentsOnMainThread() {
     return g_device != nullptr && *reinterpret_cast<const uint8_t*>(Crc::g_imageBase + kRendererRva) == kDirectX11;
 }
 
-// The game can make a new swap chain between two frames; the old one is gone then.
 void ForgetOldSwapChain() {
     if (g_ownWait && *reinterpret_cast<IDXGISwapChain**>(g_window + kSwapChainOffset) != g_swapChain) {
         g_ownWait = false;
@@ -177,7 +151,6 @@ bool StartsAtRefresh() {
     return g_ownWait && g_ownWaitVSync && g_refreshFit.Fits();
 }
 
-// Presents the last frame once it is finished, if there is time for that.
 void PresentEarly() {
     const double now = NowMs();
     const double limit = g_nextFrame - now - kSpinMs;
@@ -197,9 +170,6 @@ int64_t __fastcall HookWaitAndPresent(char* device, HANDLE handle) {
     return g_origWaitAndPresent(device, handle);
 }
 
-// Exclusive fullscreen with "Reduce Latency": each frame the game waits here until the frame before
-// the last one is on the screen, while the last one is not even presented. That order is only good
-// when the main thread, and not the graphics card, needs the whole time between two refreshes.
 int64_t __fastcall HookWaitForDisplay(char* window, uint32_t frame, int64_t timeout, int64_t a4) {
     if (!g_ownWait || GetCurrentThreadId() != g_mainThread || !PresentsOnMainThread()) {
         return g_origWaitForDisplay(window, frame, timeout, a4);
@@ -212,8 +182,6 @@ int64_t __fastcall HookWaitForDisplay(char* window, uint32_t frame, int64_t time
     return 0;
 }
 
-// With V-Sync: measures the work for the last frame, and waits until it is on the screen if the next
-// one can still make the following refresh. Returns when to read.
 double ReadAtRefresh(double read) {
     const bool startsAtRefresh = StartsAtRefresh();
     const double refresh = g_frameDone.RefreshMs();
@@ -281,17 +249,15 @@ int64_t __fastcall HookPresent(char* window, uint32_t frame, int64_t a3, int64_t
         if (mainThread) {
             g_ownWait = false;
         }
-        // The game's wait, done here to time it.
         const double start = NowMs();
         WaitForSingleObject(own, kGameWaitMs);
         const double released = NowMs();
         AddFrame(start, released);
-        handle = nullptr;  // Present waits only when there is one
+        handle = nullptr;
         result = g_origPresent(window, frame, a3, a4);
         handle = own;
     } else if (IDXGISwapChain* swapChain = *reinterpret_cast<IDXGISwapChain**>(window + kSwapChainOffset);
                reduceLatency && swapChain != nullptr && mainThread && PresentsOnMainThread()) {
-        // The game has no wait in exclusive fullscreen.
         const double start = NowMs();
         const uint32_t syncInterval = *reinterpret_cast<const uint32_t*>(window + kSyncIntervalOffset);
         const bool wait = syncInterval == 0 || !KeepsOrder();
@@ -320,8 +286,6 @@ int64_t __fastcall HookPresent(char* window, uint32_t frame, int64_t a3, int64_t
     }
     return result;
 }
-
-// ---- Installation
 
 bool Matches(Crc::SafeMemoryAccess& memory, const Site& site) {
     Signature actual{};
@@ -371,7 +335,6 @@ void InstallInputPatch() {
         Log::Message(Log::Level::Warn, "Input", "%s", BC_XOR("The input delay fix needs Windows 10 version 1803 or newer").c_str());
         return;
     }
-    // HookWaitAndPresent comes last: without it the others leave DirectX 11 as it was.
     if (Install(kPresent, &HookPresent, &g_origPresent) && Install(kReadInput, &HookReadInput, &g_origReadInput) &&
         Install(kFrame, &HookFrame, &g_origFrame) && Install(kWaitForDisplay, &HookWaitForDisplay, &g_origWaitForDisplay) &&
         Install(kWaitAndPresent, &HookWaitAndPresent, &g_origWaitAndPresent)) {

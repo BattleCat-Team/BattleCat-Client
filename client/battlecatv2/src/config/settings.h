@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-
 #include "log/logger.h"
 
 namespace bc::Settings {

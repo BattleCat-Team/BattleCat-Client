@@ -96,7 +96,7 @@ bool IsFatalHardwareOrAbortCode(DWORD code) {
     }
 }
 
-// "XDefiant.exe+0x1a2b3c", or the bare address outside any module.
+// "XDefiant.exe+0x1a2b3c" (example)
 void Locate(DWORD64 address, char* text, size_t size) {
     HMODULE module = nullptr;
     wchar_t path[MAX_PATH]{};
@@ -110,7 +110,6 @@ void Locate(DWORD64 address, char* text, size_t size) {
     _snprintf_s(text, size, _TRUNCATE, "0x%llx", static_cast<unsigned long long>(address));
 }
 
-// Return addresses from the faulting context, unwound with the modules' own unwind data.
 int Unwind(const CONTEXT& faulting, DWORD64* frames) {
     CONTEXT context = faulting;
     int count = 0;
@@ -119,7 +118,6 @@ int Unwind(const CONTEXT& faulting, DWORD64* frames) {
             DWORD64 image = 0;
             const PRUNTIME_FUNCTION function = RtlLookupFunctionEntry(context.Rip, &image, nullptr);
             if (function == nullptr) {
-                // A leaf function: the return address is on top of the stack.
                 if (IsBadReadPtr(reinterpret_cast<void*>(context.Rsp), sizeof(DWORD64))) break;
                 context.Rip = *reinterpret_cast<DWORD64*>(context.Rsp);
                 context.Rsp += sizeof(DWORD64);
@@ -160,7 +158,6 @@ struct DumpRequest {
     DWORD error;
 };
 
-// Runs on its own thread: after a stack overflow the faulting thread has no stack left for MiniDumpWriteDump.
 DWORD WINAPI WriteDump(LPVOID parameter) {
     auto* request = static_cast<DumpRequest*>(parameter);
     const HANDLE file = CreateFileW(request->path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -170,8 +167,7 @@ DWORD WINAPI WriteDump(LPVOID parameter) {
     }
     MINIDUMP_EXCEPTION_INFORMATION information{request->thread, request->exception, FALSE};
     const auto type = static_cast<MINIDUMP_TYPE>(MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules);
-    request->written = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file, type,
-        request->exception ? &information : nullptr, nullptr, nullptr);
+    request->written = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file, type, request->exception ? &information : nullptr, nullptr, nullptr);
     if (!request->written) request->error = GetLastError();
     CloseHandle(file);
     if (!request->written) DeleteFileW(request->path);
@@ -189,8 +185,7 @@ void SaveMinidump(EXCEPTION_POINTERS* exception) {
     SYSTEMTIME now{};
     GetLocalTime(&now);
     wchar_t name[96]{};
-    swprintf_s(name, L"crash %04u-%02u-%02u %02u-%02u-%02u (%lu).dmp", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute,
-        now.wSecond, GetCurrentProcessId());
+    swprintf_s(name, L"crash %04u-%02u-%02u %02u-%02u-%02u (%lu).dmp", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, GetCurrentProcessId());
     wcsncpy_s(request.path, (folder / name).c_str(), _TRUNCATE);
     if (const HANDLE thread = CreateThread(nullptr, 0, WriteDump, &request, 0, nullptr)) {
         WaitForSingleObject(thread, 60000);
@@ -221,12 +216,9 @@ void LogRecentException() {
     char detail[96]{};
     if ((snapshot.code == EXCEPTION_ACCESS_VIOLATION || snapshot.code == EXCEPTION_IN_PAGE_ERROR) && snapshot.numParams >= 2) {
         const ULONG_PTR kind = snapshot.info[0];
-        _snprintf_s(detail, sizeof(detail), _TRUNCATE, " %s 0x%llx", kind == 0 ? "reading" : kind == 1 ? "writing" : "executing",
-            static_cast<unsigned long long>(snapshot.info[1]));
+        _snprintf_s(detail, sizeof(detail), _TRUNCATE, " %s 0x%llx", kind == 0 ? "reading" : kind == 1 ? "writing" : "executing", static_cast<unsigned long long>(snapshot.info[1]));
     }
-    Log::Message(Log::Level::Error, "Crash", "Recent first-chance exception: %s (0x%08lX)%s at %s, thread %lu (%llu ms ago)",
-        Describe(snapshot.code), snapshot.code, detail, where, snapshot.threadId,
-        static_cast<unsigned long long>(GetTickCount64() - snapshot.tick));
+    Log::Message(Log::Level::Error, "Crash", "Recent first-chance exception: %s (0x%08lX)%s at %s, thread %lu (%llu ms ago)", Describe(snapshot.code), snapshot.code, detail, where, snapshot.threadId, static_cast<unsigned long long>(GetTickCount64() - snapshot.tick));
     for (int i = 0; i < snapshot.frameCount; ++i) {
         Locate(snapshot.frames[i], where, sizeof(where));
         Log::Message(Log::Level::Error, "Crash", "  exception frame %s", where);
@@ -251,11 +243,9 @@ void Report(EXCEPTION_POINTERS* exception) {
     char detail[96]{};
     if ((record.ExceptionCode == EXCEPTION_ACCESS_VIOLATION || record.ExceptionCode == EXCEPTION_IN_PAGE_ERROR) && record.NumberParameters >= 2) {
         const ULONG_PTR kind = record.ExceptionInformation[0];
-        _snprintf_s(detail, sizeof(detail), _TRUNCATE, " %s 0x%llx", kind == 0 ? "reading" : kind == 1 ? "writing" : "executing",
-            static_cast<unsigned long long>(record.ExceptionInformation[1]));
+        _snprintf_s(detail, sizeof(detail), _TRUNCATE, " %s 0x%llx", kind == 0 ? "reading" : kind == 1 ? "writing" : "executing", static_cast<unsigned long long>(record.ExceptionInformation[1]));
     }
-    Log::Message(Log::Level::Error, "Crash", "The game crashed: %s (0x%08lX)%s at %s, thread %lu", Describe(record.ExceptionCode),
-        record.ExceptionCode, detail, where, GetCurrentThreadId());
+    Log::Message(Log::Level::Error, "Crash", "The game crashed: %s (0x%08lX)%s at %s, thread %lu", Describe(record.ExceptionCode), record.ExceptionCode, detail, where, GetCurrentThreadId());
 
     LogCurrentStack(*exception->ContextRecord);
     SaveMinidump(exception);
@@ -310,9 +300,7 @@ LONG WINAPI Filter(EXCEPTION_POINTERS* exception) {
     return game != nullptr ? game(exception) : EXCEPTION_CONTINUE_SEARCH;
 }
 
-// The game installs its own filter (the Ubisoft crash reporter) after startup; it runs behind ours.
 LPTOP_LEVEL_EXCEPTION_FILTER WINAPI SetFilterDetour(LPTOP_LEVEL_EXCEPTION_FILTER filter) {
-    // Restoring the filter it replaced (ours) removes the game's own.
     return g_gameFilter.exchange(filter == Filter ? nullptr : filter);
 }
 
@@ -430,12 +418,11 @@ bool InstallCrashReport() {
 
     g_gameFilter = SetUnhandledExceptionFilter(Filter);
     void* address{};
-    if (MH_CreateHookApiEx(L"kernelbase.dll", "SetUnhandledExceptionFilter", reinterpret_cast<void*>(SetFilterDetour),
-            reinterpret_cast<void**>(&g_originalSetFilter), &address) != MH_OK) {
+    if (MH_CreateHookApiEx(L"kernelbase.dll", "SetUnhandledExceptionFilter", reinterpret_cast<void*>(SetFilterDetour), reinterpret_cast<void**>(&g_originalSetFilter), &address) != MH_OK) {
         return false;
     }
     if (MH_EnableHook(address) != MH_OK) return false;
-    // A filter set between the first call and the hook would have replaced ours.
+    
     const LPTOP_LEVEL_EXCEPTION_FILTER current = g_originalSetFilter(Filter);
     if (current != Filter) g_gameFilter = current;
 
@@ -445,8 +432,7 @@ bool InstallCrashReport() {
     const bool hookedExit = HookOptional(L"ntdll.dll", "RtlExitUserProcess", reinterpret_cast<void*>(RtlExitUserProcessDetour), g_originalRtlExitUserProcess);
     const bool hookedFastFail = HookOptional(L"kernelbase.dll", "RaiseFailFastException", reinterpret_cast<void*>(RaiseFailFastDetour), g_originalRaiseFailFast);
 
-    Log::Message(Log::Level::Info, "Startup", "Crash diagnostics active (seh=1 veh=1 proc=%d/%d term=%d exit=%d ff=%d)",
-        hookedCreateW ? 1 : 0, hookedCreateA ? 1 : 0, hookedTerm ? 1 : 0, hookedExit ? 1 : 0, hookedFastFail ? 1 : 0);
+    Log::Message(Log::Level::Info, "Startup", "Crash diagnostics active (seh=1 veh=1 proc=%d/%d term=%d exit=%d ff=%d)", hookedCreateW ? 1 : 0, hookedCreateA ? 1 : 0, hookedTerm ? 1 : 0, hookedExit ? 1 : 0, hookedFastFail ? 1 : 0);
     return true;
 }
 

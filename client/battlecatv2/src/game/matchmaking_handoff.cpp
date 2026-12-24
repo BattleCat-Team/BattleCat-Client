@@ -14,8 +14,6 @@ namespace bc::Game {
 
 namespace {
 
-// Season 3 (main_1963).
-//
 // The matchmaking manager is rebuilt on every world switch, which drops its selected playlist
 // (+296). Retail kept the selection only for worlds loaded by server event 442 with reason 4
 // (flow sub_BE97860); matchmade loads carry reason 0, so the selection is gone on both the
@@ -30,6 +28,8 @@ namespace {
 // for the whole handoff. Every explicit clear (leaving the lobby, a failed or
 // cancelled search, the post-match handler without rejoin, party changes) goes through the
 // setter and ends the handoff.
+
+// Season 3 (main_1963)
 constexpr uint32_t kSetPlaylistRva = 0x1cf8220;      // sub_CD48220(manager, const Playlist*, bool)
 constexpr uint32_t kSetPlaylistGuardedRva = 0x1d8f010; // sub_CDDF010(manager, const Playlist*, bool, bool)
 constexpr uint32_t kUpdateRva = 0x1cfd660;           // sub_CD4D660(manager, ...), switch on +272

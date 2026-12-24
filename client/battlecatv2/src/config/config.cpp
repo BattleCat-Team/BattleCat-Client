@@ -1,7 +1,5 @@
 #include "config/config.h"
-
 #include <Windows.h>
-
 #include "config/settings.h"
 
 namespace bc::Config {

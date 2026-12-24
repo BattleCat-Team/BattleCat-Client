@@ -1,5 +1,3 @@
-// Reading and writing of movement packets. Mirrors BattleCat-Server's wire::compact::coder: both sides must compute
-// exactly the same, so all arithmetic is on integers and wraps around.
 #pragma once
 #include <algorithm>
 #include <bit>
@@ -18,12 +16,9 @@ constexpr int64_t Sub(int64_t a, int64_t b) { return static_cast<int64_t>(static
 constexpr int32_t Add32(int32_t a, int32_t b) { return static_cast<int32_t>(static_cast<uint32_t>(a) + static_cast<uint32_t>(b)); }
 constexpr int32_t Sub32(int32_t a, int32_t b) { return static_cast<int32_t>(static_cast<uint32_t>(a) - static_cast<uint32_t>(b)); }
 
-// Table entries one Number or Signed uses.
 constexpr size_t kNumber = 192;
-// How many bytes of an action have their own table entries.
 constexpr size_t kPlaces = 48;
 
-// The shared description of the format: every call takes the value to write, and returns the value written or read.
 template <typename Self>
 class Coder {
 public:
@@ -89,7 +84,6 @@ constexpr uint32_t Split(uint32_t low, uint32_t high, uint32_t probability) {
     return low + static_cast<uint32_t>(static_cast<uint64_t>(high - low) * probability >> 16);
 }
 
-// Arithmetic coding with the fixed probabilities of `table`.
 class Writer : public Coder<Writer> {
 public:
     explicit Writer(const uint16_t* table) : table_(table) {}
@@ -98,7 +92,6 @@ public:
     bool Even(bool bit) { return Code(1u << 15, bit); }
     bool Spent() const { return false; }
 
-    // The shortest ending: the reader continues with zero bytes past the end.
     Bytes Finish() {
         for (uint32_t kept = 0; kept <= 4; ++kept) {
             const uint32_t mask = kept == 0 ? 0 : UINT32_MAX << (32 - 8 * kept);
@@ -140,9 +133,7 @@ public:
 
     bool Bit(size_t context, bool) { return Code(table_[context]); }
     bool Even(bool) { return Code(1u << 15); }
-    // Whether reading is past the end, so that what is read means nothing.
     bool Spent() const { return at_ > input_.size() + 4; }
-    // Whether reading stopped where a writer would have.
     bool Complete() const { return at_ >= input_.size() && at_ <= input_.size() + 4; }
 
 private:
@@ -171,7 +162,6 @@ private:
     uint32_t value_ = 0;
 };
 
-// The same values in whole bytes, for servers with the compact format switched off.
 class PlainWriter : public Coder<PlainWriter> {
 public:
     bool Bit(size_t, bool bit) { return Even(bit); }

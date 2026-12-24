@@ -82,7 +82,7 @@ DWORD WINAPI Run(LPVOID parameter) {
         if (!stamp) Sleep(kIntervalMs);
     }
     if (!stamp) {
-        Log::Message(Log::Level::Warn, "Game", "%s", BC_XOR("Could not read the game's version stamp; the game build is unknown").c_str());
+        Log::Message(Log::Level::Warn, "Game", "%s", BC_XOR("The game build information could not be read").c_str());
         return 0;
     }
 
@@ -91,8 +91,7 @@ DWORD WINAPI Run(LPVOID parameter) {
     const std::string allowed = Narrow(Config::Get().allowedBuilds);
     const Verdict verdict = Check(stamp->buildId, battlecat::KnownBuilds(), allowed);
     if (verdict != Verdict::Allowed && Config::Get().anyBuild) {
-        Log::Message(Log::Level::Warn, "Game", "%s %s %s", BC_XOR("Build check is off (BATTLECAT_DEBUG_ANY_BUILD):").c_str(), stamp->buildId.c_str(),
-                     verdict == Verdict::NotSupported ? BC_XOR("is not supported by this BattleCat version").c_str() : BC_XOR("is not allowed by the server").c_str());
+        Log::Message(Log::Level::Warn, "Game", "%s %s %s", BC_XOR("Build check is off (BATTLECAT_DEBUG_ANY_BUILD):").c_str(), stamp->buildId.c_str(), verdict == Verdict::NotSupported ? BC_XOR("is not supported by BattleCat server version").c_str() : BC_XOR("is not allowed by the server").c_str());
         return 0;
     }
     if (verdict == Verdict::Allowed) {
@@ -100,9 +99,9 @@ DWORD WINAPI Run(LPVOID parameter) {
         return 0;
     }
     if (verdict == Verdict::NotSupported) {
-        Log::Message(Log::Level::Error, "Game", "%s %s; %s", BC_XOR("This BattleCat version does not support game build").c_str(), stamp->buildId.c_str(), BC_XOR("the game will not connect").c_str());
+        Log::Message(Log::Level::Error, "Game", "%s %s", BC_XOR("This BattleCat version does not support game build").c_str(), stamp->buildId.c_str());
     } else {
-        Log::Message(Log::Level::Error, "Game", "%s %s; %s", BC_XOR("The chosen server does not allow game build").c_str(), stamp->buildId.c_str(), BC_XOR("the game will not connect").c_str());
+        Log::Message(Log::Level::Error, "Game", "%s %s", BC_XOR("The chosen server does not allow game build").c_str(), stamp->buildId.c_str());
         Log::Message(Log::Level::Trace, "Game", "%s %s", BC_XOR("allowed builds:").c_str(), allowed.c_str());
     }
     if (args.gate) {

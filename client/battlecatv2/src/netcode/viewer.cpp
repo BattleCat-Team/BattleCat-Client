@@ -8,22 +8,15 @@ namespace bc::Netcode {
 
 namespace {
 
-// Season 3's opcodes.
+// Season 3's opcodes
 constexpr uint16_t kRelayedInput = 3;
 constexpr uint16_t kInputAck = 36;
 
-// Actions with no record to go with leave in one of their own after this long.
 constexpr uint64_t kPatienceMs = 50;
 constexpr size_t kHeld = 4096;
-// A datagram arrives just ahead of what the stream carries from the same moment. Records with actions that belong after
-// that wait for it, but no longer than this: then it was lost, and only the actions still wait.
 constexpr uint64_t kCatchUpMs = 5;
-// The player's input carries the reports. Without any for this long, reports go alone: at once after a loss, or when
-// this many packets arrived.
 constexpr uint64_t kSilenceMs = 50;
 constexpr uint32_t kUnreported = 16;
-// The game plays a record when its last byte tells exactly how far back the newest record before it is, up to this far.
-// If one does not fit, none after it ever plays, and the game leaves with DELTA-42.
 constexpr int32_t kFarthest = 127;
 
 }  // namespace
@@ -140,7 +133,6 @@ void Viewer::Retry(uint64_t now) {
     for (Group& group : early) Take(std::move(group), now);
 }
 
-// Makes the groups that are next in order ready to go with the soldier's next record.
 void Viewer::Release(Soldier& soldier, uint64_t now) {
     while (!soldier.held.empty() && soldier.held.begin()->first == soldier.next && soldier.held.begin()->second.wait <= position_) {
         Group group = std::move(soldier.held.begin()->second);
@@ -152,7 +144,6 @@ void Viewer::Release(Soldier& soldier, uint64_t now) {
     }
 }
 
-// Plays what waited for the stream, as far as it came or was waited for long enough.
 void Viewer::Settle(size_t at, uint64_t now, Bytes& out) {
     const std::vector<std::pair<uint64_t, Part>> waiting = std::exchange(soldiers_[at].waiting, {});
     for (const auto& [came, part] : waiting) Take(at, came, part, now, out);
@@ -204,7 +195,6 @@ void Viewer::Take(size_t at, uint64_t came, Part part, uint64_t now, Bytes& out)
         const int32_t base = Sub32(state.sequence, static_cast<int32_t>(state.delta));
         if (state.delta != 0 && !soldier.passed.Has(base)) state.Complete();
         if (!soldier.ready.empty() || soldier.readyHealth) {
-            // The byte before the list counts at most 255 actions.
             std::move(actions.begin(), actions.end(), std::back_inserter(soldier.ready));
             const auto end = soldier.ready.begin() + static_cast<ptrdiff_t>((std::min)(soldier.ready.size(), size_t{255}));
             actions.assign(std::make_move_iterator(soldier.ready.begin()), std::make_move_iterator(end));
@@ -222,7 +212,6 @@ void Viewer::Take(size_t at, uint64_t came, Part part, uint64_t now, Bytes& out)
         soldier.newest = {part.message.base, state};
         if (!soldier.health) soldier.health = state.health;
         state.health = *soldier.health;
-        // After seconds without packets, records made up here lead to this one.
         while (Sub32(state.sequence, last) > kFarthest && records.size() < 200) {
             State between = state;
             between.Complete();
@@ -232,7 +221,6 @@ void Viewer::Take(size_t at, uint64_t came, Part part, uint64_t now, Bytes& out)
             soldier.passed.Add(last, false);
             records.push_back({between, {}, static_cast<uint8_t>(0x80 | kFarthest)});
         }
-        // The game takes a left-out health from the record this one builds on.
         if ((state.flags & kHealth) == 0 && std::any_of(soldier.shown.begin(), soldier.shown.end(), [&](const auto& shown) {
                 return shown.first == base && shown.second != state.health; })) {
             state.Complete();
@@ -302,13 +290,11 @@ std::optional<Bytes> Viewer::Input(Message input, uint64_t now, bool& ordered) {
     for (Record& record : input.records) {
         State& state = record.state;
         if (state.delta == 0 && !clocks_.empty() && state.sequence <= clocks_.back().first) {
-            // Input that starts over, as in a new match.
             ownStates_.clear();
             clocks_.clear();
             ack_.reset();
             acked_.reset();
         }
-        // The server acknowledges every input by packet, however it was sent.
         clocks_.emplace_back(state.sequence, state.clock);
         while (clocks_.size() > 4096) clocks_.pop_front();
         if (state.delta != 0) {

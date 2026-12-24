@@ -1,13 +1,9 @@
 #include "game/server_env.h"
-
 #include <Windows.h>
-
 #include <cstdint>
 #include <cstring>
 #include <string>
-
 #include <battlecat/native/pe_image.h>
-
 #include "config/config.h"
 #include "crc/bootstrap.h"
 #include "log/logger.h"

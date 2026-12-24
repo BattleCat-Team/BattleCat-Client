@@ -76,7 +76,6 @@ bool FrameDone::WaitForLast(IDXGISwapChain* swapChain, unsigned syncInterval) {
         --pause_;
     }
     const bool known = !paused && (syncInterval > 0 ? WaitForDisplay() : WaitForGraphics(kGiveUpMs));
-    // Present sends this to the graphics card with the rest of the frame.
     context_->Signal(fence_, ++fenceValue_);
     return known;
 }
@@ -103,7 +102,6 @@ bool FrameDone::WaitForGraphics(double timeoutMs) {
     if (timeoutMs <= 0 || !SetTimer(timeoutMs) || FAILED(fence_->SetEventOnCompletion(fenceValue_, event_))) {
         return false;
     }
-    // An earlier wait that gave up can still set the event, so one wait may not be enough.
     const HANDLE handles[] = {event_, timer_};
     while (WaitForMultipleObjects(2, handles, FALSE, kGiveUpMs) == WAIT_OBJECT_0) {
         if (fence_->GetCompletedValue() >= fenceValue_) {
@@ -137,9 +135,7 @@ bool FrameDone::WaitForDisplay(unsigned framesBefore) {
             return false;
         }
         if (refreshCount_ != 0 && statistics.SyncRefreshCount != refreshCount_) {
-            // The shortest one counts: a screen with a variable rate waits for the frame.
-            const double ticks = static_cast<double>(statistics.SyncQPCTime.QuadPart - refreshTime_) /
-                                 static_cast<double>(statistics.SyncRefreshCount - refreshCount_);
+            const double ticks = static_cast<double>(statistics.SyncQPCTime.QuadPart - refreshTime_) / static_cast<double>(statistics.SyncRefreshCount - refreshCount_);
             if (ticks * 1000 > kMinRefreshMs * static_cast<double>(TicksPerSecond())) {
                 refreshTicks_ = refreshTicks_ > 0 ? (std::min)(refreshTicks_ * 1.001, ticks) : ticks;
             }
@@ -154,7 +150,6 @@ bool FrameDone::WaitForDisplay(unsigned framesBefore) {
             pause_ = kPauseFrames;
             return false;
         }
-        // Sleep to the next refresh, then look often.
         const double tick = static_cast<double>(TicksPerSecond()) / 10000;  // 0.1 ms
         double sleep = 2 * tick;
         if (refreshTicks_ > 10 * tick) {

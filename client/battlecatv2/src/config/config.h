@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <string>
-
 #include "log/logger.h"
 
 namespace bc::Config {

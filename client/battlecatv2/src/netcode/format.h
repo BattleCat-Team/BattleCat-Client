@@ -1,5 +1,3 @@
-// Soldier movement as changes from a record the other side confirmed. Mirrors BattleCat-Server's
-// wire::compact::movement, wire::compact::native and netcode::window.
 #pragma once
 #include <array>
 #include <deque>
@@ -14,10 +12,8 @@ namespace bc::Netcode {
 constexpr uint8_t kActions = 64;
 constexpr uint8_t kHealth = 128;
 constexpr uint8_t kComplete = 0xff;
-// The index of an action that stands for a record's whole action list, exactly as this client wrote it.
 constexpr uint16_t kWholeList = 31;
 
-// One movement record with all its fields, including those the game's message leaves out.
 struct State {
     uint8_t flags = 0;
     int32_t sequence = 0;
@@ -31,17 +27,13 @@ struct State {
     uint8_t stance = 0;
     uint8_t buttons = 0;
 
-    // Makes the record name every field itself.
     void Complete() { flags = kComplete; delta = 0; }
-    // Fills in what the record leaves out from the one it builds on.
     void Fill(const State& before);
 };
 
 struct Action {
     uint16_t index = 0;
-    // Everything but the booleans, which the game packs together for a whole message.
     Bytes bytes;
-    // The booleans, each with the number of bytes before it.
     std::vector<std::pair<uint16_t, bool>> bits;
 };
 
@@ -59,7 +51,6 @@ struct Message {
 constexpr size_t kClasses = 6;
 using LatestActions = std::array<std::shared_ptr<const Action>, kClasses>;
 
-// The last record of a message, with what later messages are predicted from.
 struct Known {
     int64_t base = 0;
     std::array<uint32_t, 3> origin{};
@@ -79,7 +70,6 @@ struct Known {
     uint32_t groups = 0;
 };
 
-// The messages of one soldier the other side has, or may have, by the number of their packet.
 class History {
 public:
     void Add(uint32_t packet, Known known);
@@ -93,7 +83,6 @@ private:
     std::deque<std::pair<uint32_t, Known>> entries_;
 };
 
-// What a packet says about one soldier.
 struct Part {
     uint8_t slot = 0;
     uint32_t entity = 0;
@@ -106,7 +95,6 @@ struct Part {
     Message message;
 };
 
-// Actions and health of a message that was lost, on their own.
 struct Group {
     uint8_t slot = 0;
     uint32_t entity = 0;
@@ -117,7 +105,6 @@ struct Group {
     std::vector<Action> actions;
 };
 
-// Which packets arrived: the newest, and runs of arrived and missing ones before it.
 struct Received {
     uint16_t newest = 0;
     Bytes runs;
@@ -125,11 +112,9 @@ struct Received {
 
 struct Acknowledgement {
     uint16_t sequence = 0;
-    // The stream position it needs and the player's own ID index, unless known.
     std::optional<std::pair<uint32_t, uint32_t>> about;
 };
 
-// A packet from the server.
 struct Downlink {
     std::optional<Received> received;
     std::optional<Acknowledgement> acknowledgement;
@@ -139,23 +124,17 @@ struct Downlink {
 
 const uint16_t* Table();
 
-// Reads a packet from the server; `references` gives what the soldier in a slot was written against. None if it is
-// unreadable, or was written against something this side does not have.
 using References = std::function<std::optional<Known>(uint8_t slot)>;
 std::optional<Downlink> ReadDownlink(std::span<const uint8_t> body, bool compact, bool rounded, const References& references);
 std::optional<Group> ReadGroup(std::span<const uint8_t> body, bool compact);
-// Writes a packet to the server. `known` gets what later ones can be written against.
-Bytes WriteUplink(bool compact, const std::optional<Received>& received, const Message* message, const std::optional<Known>& reference,
-    std::optional<Known>& known);
+Bytes WriteUplink(bool compact, const std::optional<Received>& received, const Message* message, const std::optional<Known>& reference, std::optional<Known>& known);
 
-// The numbers of the server's packets that arrived.
 class Window {
 public:
     static constexpr uint32_t kReach = 512;
 
     uint32_t newest() const { return newest_; }
     void Arrive(uint32_t number);
-    // Back to packet `known`, about which the server has a report already.
     Received Report(uint32_t known) const;
 
 private:
@@ -163,19 +142,15 @@ private:
     std::deque<bool> arrived_;
 };
 
-// Reads a report: whether the packet `back` before the newest arrived.
 bool Arrived(const Bytes& runs, uint32_t back);
 
-// The full number of a packet close to `near`, from its low 16 bits.
 inline uint32_t Expand(uint16_t number, uint32_t close) {
     return close + static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(static_cast<uint16_t>(number - static_cast<uint16_t>(close)))));
 }
 
-// Records of one sender that reached the game. The game can only build a record on one it has.
 class Passed {
 public:
     Passed() = default;
-    // Starts after `sequence`, which itself is no record.
     explicit Passed(int32_t sequence) : newest_(sequence) {}
     std::optional<int32_t> newest() const { return newest_; }
     void Add(int32_t sequence, bool counts);
@@ -187,7 +162,6 @@ private:
     uint64_t before_ = 0;
 };
 
-// The game's own encoding.
 class NativeWriter {
 public:
     Bytes bytes;
@@ -199,7 +173,6 @@ public:
     void Boolean(bool value);
     void Append(const Bytes& values) { bytes.insert(bytes.end(), values.begin(), values.end()); }
     void Write(int64_t base, const State& state, const std::vector<Action>& actions, uint8_t last);
-    // The finished message, behind its length and opcode.
     void Finish(uint16_t opcode, Bytes& out) const;
 
 private:
@@ -219,7 +192,6 @@ public:
     int64_t Long() { const uint64_t value = Varint(); return static_cast<int64_t>(value >> 1 ^ (0 - (value & 1))); }
     uint32_t Fixed32();
     std::span<const uint8_t> Take(size_t count);
-    // A record up to its action list. Fields it leaves out stay zero.
     State Head(int64_t base);
 
 private:
@@ -228,7 +200,6 @@ private:
     bool ok_ = true;
 };
 
-// Reads the game's own input batch. None for one the packets cannot carry.
 std::optional<Message> ReadBatch(std::span<const uint8_t> body);
 
 }  // namespace bc::Netcode

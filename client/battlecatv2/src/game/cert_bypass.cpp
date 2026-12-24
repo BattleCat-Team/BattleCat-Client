@@ -41,8 +41,7 @@ uint8_t __fastcall DetourLoadRemoteCert(void* sslCtx, uint32_t mode, const char*
 
 uint8_t __fastcall DetourLoadLocalCert(void* sslCtx, uint32_t mode, const char* certPath, const char* keyPath, const char* password, uint8_t flag) {
     if (!FileExistsA(certPath) || !FileExistsA(keyPath)) {
-        Log::Message(Log::Level::Trace, "Connection", "Skipping missing local cert/key files: %s / %s",
-            certPath ? certPath : "(null)", keyPath ? keyPath : "(null)");
+        Log::Message(Log::Level::Trace, "Connection", "Skipping missing local cert/key files: %s / %s", certPath ? certPath : "(null)", keyPath ? keyPath : "(null)");
         return 0;
     }
     return g_origLoadLocalCert(sslCtx, mode, certPath, keyPath, password, flag);

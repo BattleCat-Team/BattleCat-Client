@@ -6,9 +6,7 @@ namespace bc::Netcode {
 
 namespace {
 
-// Longest pause between two records whose difference still says how fast the soldier moves, in ms.
 constexpr int64_t kRateSpan = 100;
-// The largest speed kept for predictions.
 constexpr int64_t kFastest = 1 << 20;
 constexpr size_t kAges = 6;
 constexpr size_t kSteps = 6;
@@ -19,7 +17,6 @@ constexpr uint8_t kLong = 254;
 constexpr uint32_t kRoundedBits = 16;
 constexpr uint32_t kGridBits = 11;
 
-// Where each kind of value has its table entries, in the server's order.
 struct Contexts {
     size_t end = 0;
     constexpr size_t Take(size_t size) { const size_t at = end; end += size; return at; }
@@ -79,7 +76,6 @@ size_t Class(uint16_t index) {
     switch (index) { case 0: return 0; case 1: return 1; case 7: return 2; case 12: return 3; case 13: return 4; default: return 5; }
 }
 
-// Change per 16 ms.
 int64_t Rate(int64_t change, int64_t elapsed) { return std::clamp(change * 16 / elapsed, -(int64_t{1} << 40), int64_t{1} << 40); }
 
 size_t Age(int64_t elapsed) { return elapsed <= 20 ? 0 : elapsed <= 45 ? 1 : elapsed <= 90 ? 2 : elapsed <= 150 ? 3 : elapsed <= 250 ? 4 : 5; }
@@ -87,10 +83,8 @@ size_t Age(int64_t elapsed) { return elapsed <= 20 ? 0 : elapsed <= 45 ? 1 : ela
 uint64_t Size(int64_t value) { return value < 0 ? 0 - static_cast<uint64_t>(value) : static_cast<uint64_t>(value); }
 int64_t Magnitude(int64_t value) { return value == INT64_MIN ? INT64_MAX : value < 0 ? -value : value; }
 
-// How large a change was, in steps of a few bits.
 size_t Step(int64_t change) { return (std::min)((static_cast<size_t>(std::bit_width(Size(change))) + 2) / 3, kSteps - 1); }
 
-// An f32 in 1/2^24, cut off towards zero. Values no soldier reaches count as 0.
 int64_t Fixed(uint32_t bits) {
     const int32_t exponent = static_cast<int32_t>(bits >> 23 & 0xff);
     if (exponent == 0 || exponent > 150) return 0;
@@ -102,7 +96,6 @@ int64_t Fixed(uint32_t bits) {
 
 std::array<int64_t, 3> Fixed(const std::array<uint32_t, 3>& bits) { return {Fixed(bits[0]), Fixed(bits[1]), Fixed(bits[2])}; }
 
-// The f32 for a value in 1/2^24, cut off towards zero.
 uint32_t Float(int64_t value) {
     const uint64_t size = Size(value);
     if (size == 0) return 0;
@@ -111,47 +104,39 @@ uint32_t Float(int64_t value) {
     return (value < 0 ? 1u << 31 : 0u) | (top + 103) << 23 | fraction;
 }
 
-// Float bits as integers in the order of their values.
 int64_t Ordered(uint32_t bits) { return bits >> 31 != 0 ? -1 - static_cast<int64_t>(bits & 0x7fffffff) : static_cast<int64_t>(bits); }
 uint32_t Unordered(int64_t value) { return value < 0 ? static_cast<uint32_t>(~value) | 0x80000000u : static_cast<uint32_t>(value); }
 
 int64_t ShiftLeft(int64_t value, uint32_t by) { return static_cast<int64_t>(static_cast<uint64_t>(value) << by); }
 
-// Moves a whole multiple of 1/8192 m to the world as the server does.
 uint32_t Placed(int64_t steps, uint32_t origin) {
     const uint32_t moved = Float(ShiftLeft(steps, kGridBits));
     if (origin == 0) return moved;
-    // Single precision, as the server adds: a volatile sum keeps the compiler from fusing or widening it.
     volatile float sum = std::bit_cast<float>(moved) + std::bit_cast<float>(origin);
     return std::bit_cast<uint32_t>(static_cast<float>(sum));
 }
 
 int64_t Nearest(uint32_t bits, uint32_t origin, uint32_t step) { return (Fixed(bits) - Fixed(origin) + (int64_t{1} << (step - 1))) >> step; }
 
-// The multiple of 1/8192 m that ends up at `bits`, if there is one.
 std::optional<int64_t> Steps(uint32_t bits, uint32_t origin) {
     const int64_t close = Nearest(bits, origin, kGridBits);
     if (Placed(close, origin) != bits) return std::nullopt;
     return close;
 }
 
-// The directions of a keyboard, by symbol.
-constexpr int32_t kDirections[9][2] = {{0, 0}, {0, 32767}, {0, -32767}, {32767, 0}, {-32767, 0}, {23170, 23170}, {-23170, 23170},
-    {23170, -23170}, {-23170, -23170}};
+constexpr int32_t kDirections[9][2] = {{0, 0}, {0, 32767}, {0, -32767}, {32767, 0}, {-32767, 0}, {23170, 23170}, {-23170, 23170}, {23170, -23170}, {-23170, -23170}};
 
 size_t Direction(const std::array<int32_t, 4>& push) {
     for (size_t at = 0; at < 9; ++at) if (kDirections[at][0] == push[2] && kDirections[at][1] == push[3]) return at;
     return 9;
 }
 
-// The square root, cut off.
 int64_t Root(int64_t value) {
     int64_t low = 0, high = 32768;
     while (high - low > 1) { const int64_t middle = (low + high) / 2; (middle * middle <= value ? low : high) = middle; }
     return low;
 }
 
-// What the parts of one packet share.
 struct Shared {
     bool rounded = false;
     std::optional<int64_t> elapsed;
@@ -159,7 +144,6 @@ struct Shared {
 
 struct Coordinate { uint32_t bits; int64_t off; };
 
-// One coordinate against where the soldier was expected.
 template <typename C>
 Coordinate CodeCoordinate(C& c, bool rounded, size_t grid, size_t context, uint32_t origin, int64_t expected, uint32_t before, uint32_t value) {
     if (rounded) {
@@ -354,7 +338,6 @@ Message CodeMessage(C& c, Shared& packet, const std::optional<Known>& reference,
     for (size_t index = 0; index < count && !c.Spent(); ++index) {
         Record record = CodeRecord(c, packet, known, index, !reference && index == 0, index < message.records.size() ? message.records[index] : nothing);
         if (index == 0 && changed && reference) {
-            // Bots count from their first record.
             known.base = Add(record.state.clock, c.Signed(kAt.baseChange + kNumber, Sub(message.base, record.state.clock)));
             out.base = known.base;
         }
@@ -710,7 +693,6 @@ std::optional<Message> ReadBatch(std::span<const uint8_t> body) {
         Record record;
         record.state = r.Head(out.base);
         if ((record.state.flags & kActions) != 0) {
-            // The server knows where actions end; here only the last record's list is known to reach to the end.
             const auto list = r.Take(left == 0 && r.left() > 0 ? r.left() - 1 : 1);
             if (left != 0 && (list.empty() || list[0] != 0)) return std::nullopt;
             record.actions.push_back({kWholeList, Bytes(list.begin(), list.end()), {}});
