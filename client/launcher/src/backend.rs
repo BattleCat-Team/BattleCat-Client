@@ -30,6 +30,14 @@ fn default_true() -> bool {
     true
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Capacity {
+    pub active: u32,
+    pub max_players: i32,
+    pub queue_length: u32,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Info {
@@ -40,6 +48,8 @@ pub struct Info {
     pub services: Services,
     #[serde(default)]
     pub hosting: Option<Hosting>,
+    #[serde(default)]
+    pub capacity: Option<Capacity>,
     #[serde(default)]
     pub version: Option<String>,
     #[serde(default)]
@@ -137,7 +147,7 @@ pub struct QueueStatus {
     pub position: u32,
     pub queue_length: u32,
     pub active: u32,
-    pub max_players: u32,
+    pub max_players: i32,
     pub poll_ms: u64,
 }
 

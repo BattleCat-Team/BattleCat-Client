@@ -150,6 +150,17 @@ function detail(list, label, value) {
 
 const clientRelease = () => update.version ? `Release ${update.version}` : "Unknown";
 
+function formatPlayers(capacity) {
+  if (!capacity) return null;
+  const { active, maxPlayers, queueLength } = capacity;
+  if (maxPlayers === 0) return active ? `${active} online · Maintenance` : "Maintenance";
+  if (maxPlayers > 0) {
+    const base = `${active} / ${maxPlayers}`;
+    return queueLength > 0 ? `${base} (${queueLength} queued)` : base;
+  }
+  return active === 1 ? "1 online" : `${active} online`;
+}
+
 function renderView() {
   const server = selected();
   const entry = probes.get(server.address);
@@ -159,13 +170,15 @@ function renderView() {
   part(head, "field", "address").textContent = server.address.replace(/^https:\/\//, "");
   part(head, "field", "status").dataset.state = state;
   part(head, "field", "status").querySelector(".dot").dataset.state = state;
-  const status = state === "online" ? "Online" : meta;
+  const playersText = entry?.probe ? formatPlayers(entry.probe.capacity) : null;
+  const status = state === "online" ? (playersText ? `Online · ${playersText}` : "Online") : meta;
   part(head, "field", "status-text").textContent = status;
   part(head, "action", "settings").addEventListener("click", openServerSettings);
   const body = clone("server-body");
   slot = part(body, "field", "account");
   const details = part(body, "field", "details");
-  detail(details, "Status", status);
+  detail(details, "Status", state === "online" ? "Online" : meta);
+  if (playersText) detail(details, "Players", playersText).id = "player-count";
   detail(details, "Address", server.address.replace(/^https:\/\//, ""));
   if (entry?.probe) {
     detail(details, "Access", MODES[entry.probe.mode]);
@@ -939,6 +952,23 @@ listen("games", ({ payload }) => {
 });
 
 listen("maps", ({ payload }) => showMapData(payload));
+
+setInterval(async () => {
+  if (!overview || starting || queued || running > 0 || document.hidden) return;
+  const address = overview.selected;
+  const current = probes.get(address);
+  if (!current?.probe) return;
+  try {
+    const fresh = await invoke("probe", { address });
+    if (overview.selected !== address) return;
+    probes.set(address, { probe: fresh });
+    const playersText = formatPlayers(fresh.capacity);
+    const cell = element("player-count");
+    if (cell && playersText) cell.textContent = playersText;
+    const statusText = ui.view.querySelector('[data-field="status-text"]');
+    if (statusText && fresh.supported) statusText.textContent = playersText ? `Online · ${playersText}` : "Online";
+  } catch {}
+}, 30000);
 
 document.addEventListener("contextmenu", (event) => event.preventDefault());
 

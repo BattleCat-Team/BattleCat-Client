@@ -7,7 +7,7 @@ use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager, State};
 use zeroize::Zeroize;
 
-use crate::backend::{Backend, Hosting, IdentityChanged, Info, Mode, QueueStatus, ServerFull, UsernameChanges};
+use crate::backend::{Backend, Capacity, Hosting, IdentityChanged, Info, Mode, QueueStatus, ServerFull, UsernameChanges};
 use crate::game::Installation;
 use crate::play::{self, stored_session, stored_user, version_allowed};
 use crate::servers::Server;
@@ -133,6 +133,7 @@ struct Probe {
     registration: bool,
     supported: bool,
     hosting: Hosting,
+    capacity: Option<Capacity>,
     user: Option<String>,
     username_changes: Option<UsernameChanges>,
 }
@@ -140,8 +141,9 @@ struct Probe {
 impl Probe {
     fn of(address: &str, info: Info, user: Option<String>, username_changes: Option<UsernameChanges>) -> Self {
         let hosting = info.effective_hosting();
+        let capacity = info.capacity;
         Self { address: address.to_owned(), supported: version_allowed(&info), name: info.name, mode: info.authentication.mode,
-            registration: info.authentication.registration_enabled, hosting, user, username_changes }
+            registration: info.authentication.registration_enabled, hosting, capacity, user, username_changes }
     }
 }
 
