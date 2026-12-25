@@ -86,7 +86,8 @@ namespace bc::Crc {
         PVOID  pageBase = reinterpret_cast<PVOID>(addr & ~0xFFFULL);
         SIZE_T span = ((addr + len + 0xFFF) & ~0xFFFULL) - reinterpret_cast<uintptr_t>(pageBase);
         ULONG  oldProtect = 0;
-        if (g_zwProtect(reinterpret_cast<HANDLE>(-1), &pageBase, &span, PAGE_READWRITE, &oldProtect) != 0)
+        // Keep pages executable: the CRC table and root share pages with live .UBX0 code.
+        if (g_zwProtect(reinterpret_cast<HANDLE>(-1), &pageBase, &span, PAGE_EXECUTE_READWRITE, &oldProtect) != 0)
             return false;
 
         bool ok = false;
