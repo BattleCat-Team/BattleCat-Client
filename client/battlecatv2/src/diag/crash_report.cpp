@@ -235,6 +235,82 @@ void LogCurrentStack(const CONTEXT& context) {
     }
 }
 
+bool CopyStackSlice(const void* src, char* dst, size_t len) {
+    __try {
+        std::memcpy(dst, src, len);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+std::string FindSdfFileOnStack(const CONTEXT& context) {
+    if (context.Rsp < 0x800) return {};
+    constexpr size_t kSpan = 0x800;
+    char buf[kSpan]{};
+    if (!CopyStackSlice(reinterpret_cast<const void*>(context.Rsp - 0x600), buf, kSpan)) {
+        return {};
+    }
+    const char* prefix = "sdf-";
+    for (size_t i = 0; i + 12 < kSpan; ++i) {
+        if (std::memcmp(buf + i, prefix, 4) != 0) continue;
+        size_t len = 4;
+        while (i + len < kSpan && len < 64) {
+            const unsigned char c = static_cast<unsigned char>(buf[i + len]);
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.') {
+                ++len;
+            } else {
+                break;
+            }
+        }
+        if (len >= 12 && std::memcmp(buf + i + len - 8, ".sdfdata", 8) == 0) {
+            return std::string(buf + i, len);
+        }
+    }
+    return {};
+}
+
+void NotifyKnownCrash(const EXCEPTION_RECORD& record, const CONTEXT& context) {
+    if (record.ExceptionCode != EXCEPTION_ACCESS_VIOLATION || record.NumberParameters < 2) return;
+    const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+    const auto addr = reinterpret_cast<uintptr_t>(record.ExceptionAddress);
+    if (base == 0 || addr < base) return;
+    const uint64_t rva = static_cast<uint64_t>(addr - base);
+    const ULONG_PTR kind = record.ExceptionInformation[0];
+    const ULONG_PTR target = record.ExceptionInformation[1];
+
+    // Season 3 (main_1963): Texture Streamer missing/corrupted .sdfdata file (sub_2e4a100 -> *(NULL + 0x110)).
+    if (rva == 0x2e4a2a1 && kind == 0 && target == 0x110) {
+        const std::string sdf = FindSdfFileOnStack(context);
+        if (!sdf.empty()) {
+            Log::Message(Log::Level::Error, "Crash", "Hint: missing or corrupted game file hunter\\sdf\\pc\\data\\%s (incomplete XDefiant installation)", sdf.c_str());
+        } else {
+            Log::Message(Log::Level::Error, "Crash", "Hint: missing or corrupted .sdfdata file in hunter\\sdf\\pc\\data (incomplete XDefiant installation)");
+        }
+        std::wstring fileText = sdf.empty()
+            ? L"a game data file (hunter\\sdf\\pc\\data\\sdf-*.sdfdata)"
+            : L"hunter\\sdf\\pc\\data\\" + std::wstring(sdf.begin(), sdf.end());
+        std::wstring body = L"XDefiant crashed because " + fileText +
+            L" is missing or corrupted in your XDefiant folder.\n\n"
+            L"This is caused by an incomplete or damaged copy of XDefiant Season 3 (main_1963), not by BattleCat.\n\n"
+            L"A complete Season 3 installation has 580 .sdfdata files (~52 GB) in hunter\\sdf\\pc\\data.";
+        MessageBoxW(nullptr, body.c_str(), L"BattleCat - Missing or Corrupted Game File", MB_OK | MB_ICONERROR | MB_SYSTEMMODAL);
+        return;
+    }
+
+    // Season 3 (main_1963): DX12 GPU TDR / DXGI_ERROR_DEVICE_REMOVED deliberate crash (sub_341f6b0 -> MEMORY[0] = 0).
+    if (rva == 0x341f6e8 && kind == 1 && target == 0) {
+        Log::Message(Log::Level::Error, "Crash", "Hint: DirectX 12 GPU driver crash / reset (DXGI_ERROR_DEVICE_REMOVED). Try switching to DirectX 11 in video settings.");
+        const wchar_t* body =
+            L"XDefiant crashed because Windows reset your graphics driver (DXGI_ERROR_DEVICE_REMOVED).\n\n"
+            L"This is a known DirectX 12 stability issue in XDefiant. Try:\n"
+            L"- Turning DirectX 12 off (use DirectX 11) in the in-game video settings\n"
+            L"- Updating your GPU driver\n"
+            L"- Disabling GPU overclocks or third-party overlays";
+        MessageBoxW(nullptr, body, L"BattleCat - DirectX 12 Graphics Driver Crash", MB_OK | MB_ICONERROR | MB_SYSTEMMODAL);
+    }
+}
+
 void Report(EXCEPTION_POINTERS* exception) {
     g_inReport = true;
     const EXCEPTION_RECORD& record = *exception->ExceptionRecord;
@@ -249,6 +325,7 @@ void Report(EXCEPTION_POINTERS* exception) {
 
     LogCurrentStack(*exception->ContextRecord);
     SaveMinidump(exception);
+    NotifyKnownCrash(record, *exception->ContextRecord);
     g_inReport = false;
 }
 
