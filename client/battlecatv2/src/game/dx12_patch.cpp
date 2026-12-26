@@ -27,9 +27,15 @@ struct Site {
 constexpr Site kBufferInit{0x34192a0, {0x48, 0x89, 0x5c, 0x24, 0x20, 0x48, 0x89, 0x54, 0x24, 0x10, 0x55, 0x56}};
 constexpr Site kBufferDestroy{0x342ba60, {0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b}};
 constexpr Site kRefRelease{0x2e101a0, {0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x8b, 0x41, 0x08, 0x48, 0x8d, 0x51}};
-// Premature atexit destructor for the global DX12 resource cache (+0x69516d0): destroys its
-// CRITICAL_SECTION (+0x69516d8) before later atexit destructors release cached resources.
-constexpr Site kShaderCacheDtor{0x44d7500, {0x48, 0x83, 0xec, 0x28, 0x48, 0x8d, 0x05, 0x8d, 0xde, 0xb7, 0x00, 0x48}};
+// Premature atexit destructors for global DX12 resource caches (+0x69516d0, +0x6951c70, etc.):
+// each destroys its CRITICAL_SECTION before later atexit destructors release cached resources.
+constexpr std::array<Site, 5> kShutdownCacheDtors{{
+    {0x44d7500, {0x48, 0x83, 0xec, 0x28, 0x48, 0x8d, 0x05, 0x8d, 0xde, 0xb7, 0x00, 0x48}},
+    {0x44d7830, {0x48, 0x83, 0xec, 0x28, 0x48, 0x8d, 0x05, 0x05, 0x2b, 0xb8, 0x00, 0x48}},
+    {0x44d7870, {0x48, 0x83, 0xec, 0x28, 0x48, 0x8d, 0x05, 0xfd, 0x22, 0xb8, 0x00, 0x48}},
+    {0x44d78c0, {0x48, 0x83, 0xec, 0x28, 0x48, 0x8d, 0x05, 0xc5, 0x22, 0xb8, 0x00, 0x48}},
+    {0x44d7910, {0x48, 0x83, 0xec, 0x28, 0x48, 0x8d, 0x05, 0xe5, 0x28, 0xb8, 0x00, 0x48}},
+}};
 
 constexpr size_t kSubAllocatorOffset = 112;
 constexpr size_t kRefCountOffset = 8;
@@ -42,7 +48,7 @@ using ShaderCacheDtorFn = void(__fastcall*)();
 BufferInitFn g_origBufferInit = nullptr;
 BufferDestroyFn g_origBufferDestroy = nullptr;
 RefReleaseFn g_refRelease = nullptr;
-ShaderCacheDtorFn g_origShaderCacheDtor = nullptr;
+std::array<ShaderCacheDtorFn, kShutdownCacheDtors.size()> g_origShutdownCacheDtors{};
 
 void __fastcall HookShaderCacheDtor() {}
 
@@ -125,13 +131,20 @@ void InstallDx12Patch() {
         Log::Message(Log::Level::Warn, "Graphics", "%s", BC_XOR("Could not turn on DX12 allocator lifetime fix (hook failed)").c_str());
     }
 
-    if (Matches(memory, kShaderCacheDtor)) {
-        if (Hooking::InstallProtected(
-                reinterpret_cast<ShaderCacheDtorFn>(Crc::g_imageBase + kShaderCacheDtor.rva),
+    size_t shutdownHooks = 0;
+    for (size_t i = 0; i < kShutdownCacheDtors.size(); ++i) {
+        if (Matches(memory, kShutdownCacheDtors[i]) &&
+            Hooking::InstallProtected(
+                reinterpret_cast<ShaderCacheDtorFn>(Crc::g_imageBase + kShutdownCacheDtors[i].rva),
                 &HookShaderCacheDtor,
-                &g_origShaderCacheDtor)) {
-            Log::Message(Log::Level::Info, "Graphics", "%s", BC_XOR("DX12 shutdown crash fix is active").c_str());
+                &g_origShutdownCacheDtors[i])) {
+            ++shutdownHooks;
         }
+    }
+    if (shutdownHooks > 0) {
+        Log::Message(Log::Level::Info, "Graphics", "%s (%zu/%zu)",
+                     BC_XOR("DX12 shutdown crash fix is active").c_str(),
+                     shutdownHooks, kShutdownCacheDtors.size());
     }
 }
 

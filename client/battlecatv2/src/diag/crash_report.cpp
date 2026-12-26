@@ -293,7 +293,7 @@ void NotifyKnownCrash(const EXCEPTION_RECORD& record, const CONTEXT& context) {
         std::wstring body = L"XDefiant crashed because " + fileText +
             L" is missing or corrupted in your XDefiant folder.\n\n"
             L"This is caused by an incomplete or damaged copy of XDefiant Season 3 (main_1963), not by BattleCat.\n\n"
-            L"A complete Season 3 installation has 580 .sdfdata files (~52 GB) in hunter\\sdf\\pc\\data.";
+            L"A complete Season 3 installation has 581 files (579 .sdfdata + sdf.sdftoc + sdf.sdfver, ~52 GB) in hunter\\sdf\\pc\\data.";
         MessageBoxW(nullptr, body.c_str(), L"BattleCat - Missing or Corrupted Game File", MB_OK | MB_ICONERROR | MB_SYSTEMMODAL);
         return;
     }
