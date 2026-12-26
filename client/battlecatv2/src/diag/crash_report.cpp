@@ -298,15 +298,15 @@ void NotifyKnownCrash(const EXCEPTION_RECORD& record, const CONTEXT& context) {
         return;
     }
 
-    // Season 3 (main_1963): DX12 GPU TDR / DXGI_ERROR_DEVICE_REMOVED deliberate crash (sub_341f6b0 -> MEMORY[0] = 0).
-    if (rva == 0x341f6e8 && kind == 1 && target == 0) {
-        Log::Message(Log::Level::Error, "Crash", "Hint: DirectX 12 GPU driver crash / reset (DXGI_ERROR_DEVICE_REMOVED). Try switching to DirectX 11 in video settings.");
+    // Season 3 (main_1963): DX12 GPU TDR / DXGI_ERROR_DEVICE_REMOVED deliberate crash (sub_341f6b0 / sub_340de30 -> MEMORY[0] = 0).
+    if ((rva == 0x341f6e8 || rva == 0x340de61) && kind == 1 && target == 0) {
+        Log::Message(Log::Level::Error, "Crash", "Hint: DirectX 12 GPU driver crash / reset (DXGI_ERROR_DEVICE_REMOVED). Switching to DirectX 11 in video settings is recommended if this keeps happening.");
         const wchar_t* body =
             L"XDefiant crashed because Windows reset your graphics driver (DXGI_ERROR_DEVICE_REMOVED).\n\n"
-            L"This is a known DirectX 12 stability issue in XDefiant. Try:\n"
-            L"- Turning DirectX 12 off (use DirectX 11) in the in-game video settings\n"
-            L"- Updating your GPU driver\n"
-            L"- Disabling GPU overclocks or third-party overlays";
+            L"This is a known DirectX 12 stability issue in XDefiant. Recommendations:\n"
+            L"- Update your GPU driver\n"
+            L"- Disable GPU overclocks or third-party overlays\n"
+            L"- If this keeps happening, we recommend trying DirectX 11 in the in-game video settings";
         MessageBoxW(nullptr, body, L"BattleCat - DirectX 12 Graphics Driver Crash", MB_OK | MB_ICONERROR | MB_SYSTEMMODAL);
     }
 }

@@ -1,5 +1,6 @@
 #include "game/dx12_patch.h"
 #include <Windows.h>
+#include <intrin.h>
 #include <array>
 #include <cstdint>
 #include <unordered_map>
@@ -27,6 +28,12 @@ struct Site {
 constexpr Site kBufferInit{0x34192a0, {0x48, 0x89, 0x5c, 0x24, 0x20, 0x48, 0x89, 0x54, 0x24, 0x10, 0x55, 0x56}};
 constexpr Site kBufferDestroy{0x342ba60, {0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b}};
 constexpr Site kRefRelease{0x2e101a0, {0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x8b, 0x41, 0x08, 0x48, 0x8d, 0x51}};
+// Renderer resource base destructor: dereferences the decrypted global renderer singleton
+// (+0x77b6270) at +0x158 without a null check, crashing during atexit teardown after the
+// renderer has already been destroyed.
+constexpr Site kRenderResourceDtor{0x33f0cf0, {0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x6c, 0x24, 0x10, 0x48, 0x89}};
+constexpr uint32_t kRendererSlotRva = 0x77b6270;
+constexpr uint32_t kRendererCountRva = 0x77b62b5;
 // Premature atexit destructors for global DX12 resource caches (+0x69516d0, +0x6951c70, etc.):
 // each destroys its CRITICAL_SECTION before later atexit destructors release cached resources.
 constexpr std::array<Site, 5> kShutdownCacheDtors{{
@@ -44,13 +51,49 @@ using BufferInitFn = uint8_t(__fastcall*)(uintptr_t a1, uintptr_t a2, uintptr_t 
 using BufferDestroyFn = void(__fastcall*)(uintptr_t a1, uintptr_t a2);
 using RefReleaseFn = int64_t(__fastcall*)(uintptr_t object);
 using ShaderCacheDtorFn = void(__fastcall*)();
+using RenderResourceDtorFn = void(__fastcall*)(uintptr_t self);
 
 BufferInitFn g_origBufferInit = nullptr;
 BufferDestroyFn g_origBufferDestroy = nullptr;
 RefReleaseFn g_refRelease = nullptr;
+RenderResourceDtorFn g_origRenderResourceDtor = nullptr;
+uintptr_t g_imageBase = 0;
 std::array<ShaderCacheDtorFn, kShutdownCacheDtors.size()> g_origShutdownCacheDtors{};
 
 void __fastcall HookShaderCacheDtor() {}
+
+uint64_t DecryptRendererSingleton(uintptr_t base) {
+    __try {
+        const uintptr_t slot = base + kRendererSlotRva;
+        uint8_t count = (*reinterpret_cast<const uint8_t*>(base + kRendererCountRva)) & 3u;
+        if (count == 0) {
+            count = 1;
+        }
+        uint64_t value = *reinterpret_cast<const uint64_t*>(slot);
+        for (int i = static_cast<int>(count) - 1; i >= 0; --i) {
+            const uintptr_t entry = slot + static_cast<size_t>(i + 1) * 24u;
+            const uint8_t op = (*reinterpret_cast<const uint8_t*>(entry - 4)) & 3u;
+            const uint8_t rot = static_cast<uint8_t>((*reinterpret_cast<const uint32_t*>(entry)) & 0x3fu);
+            if (op == 0) {
+                value = _rotr64(value, rot) ^ 0x144f103b25ef684aULL;
+            } else if (op == 1) {
+                value = _rotr64(_rotr64(value, rot), 0x24);
+            } else if (op == 2) {
+                value = _rotr64(value, rot) - 0x73b63fdedb05394eULL;
+            }
+        }
+        return value;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+void __fastcall HookRenderResourceDtor(uintptr_t self) {
+    if (g_imageBase != 0 && DecryptRendererSingleton(g_imageBase) == 0) {
+        return;
+    }
+    g_origRenderResourceDtor(self);
+}
 
 // Track only buffers we AddRef'd so buffers created before hooks installed are never over-released.
 SRWLOCK g_trackedLock = SRWLOCK_INIT;
@@ -131,6 +174,7 @@ void InstallDx12Patch() {
         Log::Message(Log::Level::Warn, "Graphics", "%s", BC_XOR("Could not turn on DX12 allocator lifetime fix (hook failed)").c_str());
     }
 
+    g_imageBase = Crc::g_imageBase;
     size_t shutdownHooks = 0;
     for (size_t i = 0; i < kShutdownCacheDtors.size(); ++i) {
         if (Matches(memory, kShutdownCacheDtors[i]) &&
@@ -141,10 +185,17 @@ void InstallDx12Patch() {
             ++shutdownHooks;
         }
     }
+    if (Matches(memory, kRenderResourceDtor) &&
+        Hooking::InstallProtected(
+            reinterpret_cast<RenderResourceDtorFn>(Crc::g_imageBase + kRenderResourceDtor.rva),
+            &HookRenderResourceDtor,
+            &g_origRenderResourceDtor)) {
+        ++shutdownHooks;
+    }
     if (shutdownHooks > 0) {
         Log::Message(Log::Level::Info, "Graphics", "%s (%zu/%zu)",
                      BC_XOR("DX12 shutdown crash fix is active").c_str(),
-                     shutdownHooks, kShutdownCacheDtors.size());
+                     shutdownHooks, kShutdownCacheDtors.size() + 1);
     }
 }
 
