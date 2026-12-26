@@ -105,6 +105,9 @@
     <ClCompile Include="src\game\sites.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
+    <ClCompile Include="src\game\world_load_patch.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
     <ClCompile Include="src\hook\hook.cpp">
       <Filter>src\hook</Filter>
     </ClCompile>
@@ -195,6 +198,9 @@
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\sites.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\world_load_patch.h">
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\hook\hook.h">

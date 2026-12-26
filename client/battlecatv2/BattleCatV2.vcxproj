@@ -65,6 +65,7 @@
     <ClCompile Include="src\game\frame_done.cpp" />
     <ClCompile Include="src\game\input_patch.cpp" />
     <ClCompile Include="src\game\dx12_patch.cpp" />
+    <ClCompile Include="src\game\world_load_patch.cpp" />
     <ClCompile Include="src\netcode\format.cpp" />
     <ClCompile Include="src\netcode\viewer.cpp" />
     <ClCompile Include="src\game\build_check.cpp" />
@@ -98,6 +99,7 @@
     <ClInclude Include="src\game\netcode_patch.h" />
     <ClInclude Include="src\game\input_patch.h" />
     <ClInclude Include="src\game\dx12_patch.h" />
+    <ClInclude Include="src\game\world_load_patch.h" />
     <ClInclude Include="src\game\frame_done.h" />
     <ClInclude Include="src\game\frame_pacer.h" />
     <ClInclude Include="src\netcode\coder.h" />

@@ -8,6 +8,7 @@
 #include "game/cert_bypass.h"
 #include "game/collision_patch.h"
 #include "game/dx12_patch.h"
+#include "game/world_load_patch.h"
 #include "game/input_patch.h"
 #include "game/netcode_patch.h"
 #include "game/server_env.h"
@@ -70,6 +71,7 @@ DWORD WINAPI Worker(LPVOID) {
             bc::Game::InstallNetcodePatch();
             bc::Game::InstallInputPatch();
             bc::Game::InstallDx12Patch();
+            bc::Game::InstallWorldLoadPatch();
             if (config.collisionImprovements) {
                 bc::Game::InstallCollisionPatch();
             }
