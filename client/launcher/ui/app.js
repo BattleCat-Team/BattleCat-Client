@@ -306,18 +306,40 @@ function renderView() {
   }
   aboutPanel.hidden = !showAbout;
 
+  const ext = entry?.probe?.extensions || null;
+  const extPings = entry?.probe?.extensionPings || {};
+  const onlineRegions = (ext?.regions || []).filter((r) => r.online);
+  let bestRegion = null;
+  if (onlineRegions.length) {
+    bestRegion = [...onlineRegions].sort((a, b) => {
+      const pa = typeof extPings[a.id] === "number" ? extPings[a.id] : Infinity;
+      const pb = typeof extPings[b.id] === "number" ? extPings[b.id] : Infinity;
+      return pa - pb;
+    })[0];
+  }
+  const activeRegion = server.preferredRegion
+    ? onlineRegions.find((r) => r.id === server.preferredRegion) ?? bestRegion
+    : bestRegion;
+  const effectivePing = activeRegion && typeof extPings[activeRegion.id] === "number"
+    ? extPings[activeRegion.id]
+    : entry?.probe?.pingMs;
+
   const details = part(body, "field", "details");
   detail(details, "Status", state === "online" ? "Online" : meta);
   if (playersText) detail(details, "Players", playersText).id = "player-count";
-  const pingText = formatPing(entry?.probe?.pingMs);
+  const pingText = formatPing(effectivePing);
   if (pingText) {
     const cell = detail(details, "Ping", pingText);
     cell.id = "server-ping";
     cell.className = "ping";
-    cell.dataset.quality = pingQuality(entry.probe.pingMs);
+    cell.dataset.quality = pingQuality(effectivePing);
   }
   detail(details, "Address", server.address.replace(/^https:\/\//, ""));
-  if (server.region) detail(details, "Region", server.region);
+  if (onlineRegions.length > 1 && activeRegion) {
+    detail(details, "Region", server.preferredRegion ? activeRegion.label : `Auto (${activeRegion.label})`);
+  } else if (server.region) {
+    detail(details, "Region", server.region);
+  }
   if (entry?.probe) {
     detail(details, "Access", MODES[entry.probe.mode]);
     if (entry.probe.mode === "accounts") detail(details, "Registration", entry.probe.registration ? "Open" : "Closed");
@@ -330,6 +352,38 @@ function renderView() {
   }
   detail(details, "Client", clientRelease()).id = "client-release";
   detail(details, "Launcher", overview.version);
+
+  const regionPanel = part(body, "field", "region-panel");
+  if (onlineRegions.length > 1) {
+    regionPanel.hidden = false;
+    const select = part(regionPanel, "action", "region");
+    const autoOpt = document.createElement("option");
+    autoOpt.value = "";
+    const bestPingText = bestRegion ? formatPing(extPings[bestRegion.id]) : null;
+    autoOpt.textContent = bestRegion
+      ? `Auto (closest — ${bestRegion.label}${bestPingText ? ` · ${bestPingText}` : ""})`
+      : "Auto (closest)";
+    select.append(autoOpt);
+    for (const reg of onlineRegions) {
+      const opt = document.createElement("option");
+      opt.value = reg.id;
+      const p = formatPing(extPings[reg.id]);
+      opt.textContent = p ? `${reg.label} · ${p}` : reg.label;
+      select.append(opt);
+    }
+    select.value = server.preferredRegion && onlineRegions.some((r) => r.id === server.preferredRegion)
+      ? server.preferredRegion : "";
+    select.addEventListener("change", async () => {
+      try {
+        overview = await invoke("set_server_region", { address: server.address, region: select.value || null });
+        say(ui.notice, "");
+        renderView();
+      } catch (failure) {
+        say(ui.notice, failure.message, true);
+      }
+    });
+  }
+
   const p2pPanel = part(body, "field", "p2p-panel");
   const p2pToggle = part(body, "field", "p2p-toggle");
   const p2pWarning = part(body, "field", "p2p-warning");

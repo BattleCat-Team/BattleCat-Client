@@ -4,6 +4,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use crate::servers::{ProxyEndpoint, Server};
@@ -69,6 +70,29 @@ pub struct FederationInfo {
     pub central_bans: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionRegion {
+    pub id: String,
+    pub region: String,
+    pub label: String,
+    pub address: String,
+    pub ping_port: u16,
+    #[serde(default = "default_true")]
+    pub online: bool,
+    #[serde(default)]
+    pub local: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionsInfo {
+    pub local_region: String,
+    pub local_label: String,
+    #[serde(default)]
+    pub regions: Vec<ExtensionRegion>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Info {
@@ -81,6 +105,8 @@ pub struct Info {
     pub hosting: Option<Hosting>,
     #[serde(default)]
     pub federation: Option<FederationInfo>,
+    #[serde(default)]
+    pub extensions: Option<ExtensionsInfo>,
     #[serde(default)]
     pub capacity: Option<Capacity>,
     #[serde(default)]
@@ -302,9 +328,24 @@ impl Backend {
         Ok(())
     }
 
-    pub async fn game_ticket(&self, token: &str, p2p: bool) -> anyhow::Result<String> {
-        let body = if p2p { json!({ "p2p": true }) } else { json!({}) };
-        let reply: Ticket = self.call(Method::POST, "/revival/v1/auth/bootstrap-ticket", Some(body), Some(token)).await?;
+    pub async fn game_ticket(
+        &self,
+        token: &str,
+        p2p: bool,
+        region: Option<&str>,
+        pings: Option<&HashMap<String, u32>>,
+    ) -> anyhow::Result<String> {
+        let mut body = serde_json::Map::new();
+        if p2p {
+            body.insert("p2p".into(), json!(true));
+        }
+        if let Some(region) = region.filter(|r| !r.is_empty()) {
+            body.insert("region".into(), json!(region));
+        }
+        if let Some(pings) = pings.filter(|p| !p.is_empty()) {
+            body.insert("pings".into(), json!(pings));
+        }
+        let reply: Ticket = self.call(Method::POST, "/revival/v1/auth/bootstrap-ticket", Some(Value::Object(body)), Some(token)).await?;
         ensure!(!reply.ticket.is_empty() && reply.ticket.len() <= 4096, "The server sent an invalid game ticket.");
         Ok(reply.ticket)
     }

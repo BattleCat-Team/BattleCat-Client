@@ -290,7 +290,7 @@ svg { fill: currentColor; }
 
 label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
 
-input {
+input, select {
   font: inherit;
   font-size: 14px;
   color: var(--text);
@@ -301,7 +301,8 @@ input {
   user-select: text;
   transition: border-color .15s, box-shadow .2s;
 }
-input:focus { outline: none; border-color: var(--muted); box-shadow: 0 0 0 3px rgba(255, 255, 255, .06); }
+input:focus, select:focus { outline: none; border-color: var(--muted); box-shadow: 0 0 0 3px rgba(255, 255, 255, .06); }
+.region-note { margin: 0; font-size: 12px; line-height: 1.4; }
 button:focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; }
 
 button {

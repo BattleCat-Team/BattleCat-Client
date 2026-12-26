@@ -1,19 +1,17 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail, ensure};
 use serde::Serialize;
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager, State};
-use tokio::net::{TcpStream, lookup_host};
 use url::Url;
 use zeroize::Zeroize;
 
-use crate::backend::{Backend, Capacity, FederationInfo, Hosting, IdentityChanged, Info, Mode, QueueStatus, ServerFull, User, UsernameChanges};
+use crate::backend::{Backend, Capacity, ExtensionsInfo, FederationInfo, Hosting, IdentityChanged, Info, Mode, QueueStatus, ServerFull, User, UsernameChanges};
 use crate::featured::{self, FeaturedServer};
 use crate::game::Installation;
-use crate::play::{self, stored_session, stored_user, version_allowed};
+use crate::play::{self, measure_extension_pings, measure_host_ping_ms, stored_session, stored_user, version_allowed};
 use crate::servers::Server;
 use crate::settings::{self, Settings};
 use crate::trust::Identity;
@@ -90,6 +88,7 @@ impl App {
             address: central_url.to_owned(),
             identity: self.settings().featured_prefs.get(central_url).and_then(|p| p.identity.clone()),
             prefer_p2p: false,
+            preferred_region: None,
         });
         let (central_backend, central_info) = self.connect(&central_server).await.ok()?;
         let (central_token, _, _) = stored_session(&central_backend, &central_server, &central_info, "").await.ok()??;
@@ -176,6 +175,8 @@ struct Entry {
     name: String,
     address: String,
     prefer_p2p: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preferred_region: Option<String>,
     featured: bool,
     official: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -198,6 +199,7 @@ impl Overview {
                 name: entry.name.clone(),
                 address: entry.address.clone(),
                 prefer_p2p: settings.prefer_p2p_for(&entry.address),
+                preferred_region: settings.preferred_region_for(&entry.address),
                 featured: true,
                 official: entry.official,
                 region: entry.region.clone(),
@@ -212,6 +214,7 @@ impl Overview {
                     name: server.name.clone(),
                     address: server.address.clone(),
                     prefer_p2p: server.prefer_p2p,
+                    preferred_region: server.preferred_region.clone(),
                     featured: false,
                     official: false,
                     region: None,
@@ -246,6 +249,10 @@ struct Probe {
     #[serde(skip_serializing_if = "Option::is_none")]
     federation: Option<FederationInfo>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    extensions: Option<ExtensionsInfo>,
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    extension_pings: HashMap<String, u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     capacity: Option<Capacity>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ping_ms: Option<u32>,
@@ -259,10 +266,19 @@ struct Probe {
 }
 
 impl Probe {
-    fn of(address: &str, info: Info, user: Option<String>, username_changes: Option<UsernameChanges>, sso_signed_in: bool, ping_ms: Option<u32>) -> Self {
+    fn of(
+        address: &str,
+        info: Info,
+        user: Option<String>,
+        username_changes: Option<UsernameChanges>,
+        sso_signed_in: bool,
+        ping_ms: Option<u32>,
+        extension_pings: HashMap<String, u32>,
+    ) -> Self {
         let hosting = info.effective_hosting();
         let capacity = info.capacity;
         let federation = info.federation.clone();
+        let extensions = info.extensions.clone();
         let discord_url = info.discord_url.clone();
         let github_url = info.github_url.clone();
         Self {
@@ -273,6 +289,8 @@ impl Probe {
             registration: info.authentication.registration_enabled,
             hosting,
             federation,
+            extensions,
+            extension_pings,
             capacity,
             ping_ms,
             discord_url,
@@ -286,11 +304,24 @@ impl Probe {
 
 async fn measure_ping_ms(server: &Server) -> Option<u32> {
     let (host, port) = server.endpoint();
-    let addr = tokio::time::timeout(Duration::from_secs(2), lookup_host((host.as_str(), port)))
-        .await.ok()?.ok()?.next()?;
-    let started = Instant::now();
-    tokio::time::timeout(Duration::from_secs(3), TcpStream::connect(addr)).await.ok()?.ok()?;
-    Some(started.elapsed().as_millis().min(u32::MAX as u128) as u32)
+    measure_host_ping_ms(&host, port).await
+}
+
+async fn probe_pings(server: &Server, info: &Info) -> (Option<u32>, HashMap<String, u32>) {
+    let ext_pings = match &info.extensions {
+        Some(ext) if !ext.regions.is_empty() => measure_extension_pings(ext).await,
+        _ => HashMap::new(),
+    };
+    let ping_ms = if let Some(pref) = server.preferred_region.as_deref()
+        && let Some(&ms) = ext_pings.get(pref)
+    {
+        Some(ms)
+    } else if !ext_pings.is_empty() {
+        ext_pings.values().copied().min()
+    } else {
+        measure_ping_ms(server).await
+    };
+    (ping_ms, ext_pings)
 }
 
 #[tauri::command]
@@ -316,8 +347,8 @@ async fn check_address(app: State<'_, App>, address: String) -> Reply<Probe> {
     if let Some(identity) = backend.identity() {
         app.checked.lock().unwrap().insert(server.address.clone(), identity);
     }
-    let ping_ms = measure_ping_ms(&server).await;
-    Ok(Probe::of(&server.address, info, None, None, false, ping_ms))
+    let (ping_ms, ext_pings) = probe_pings(&server, &info).await;
+    Ok(Probe::of(&server.address, info, None, None, false, ping_ms, ext_pings))
 }
 
 #[tauri::command]
@@ -427,6 +458,11 @@ fn set_server_p2p(app: State<'_, App>, address: String, enabled: bool) -> Reply<
 }
 
 #[tauri::command]
+fn set_server_region(app: State<'_, App>, address: String, region: Option<String>) -> Reply<Overview> {
+    Ok(app.change(|settings, featured| settings.set_preferred_region(featured, &address, region))?)
+}
+
+#[tauri::command]
 fn map_data(app: State<'_, App>) -> maps::Status {
     app.maps.lock().unwrap().clone()
 }
@@ -466,7 +502,7 @@ fn prepare_hosting(handle: &AppHandle) {
 async fn probe(app: State<'_, App>, address: String) -> Reply<Probe> {
     let server = app.server(&address)?;
     let (backend, info) = app.connect(&server).await?;
-    let ping_ms = measure_ping_ms(&server).await;
+    let (ping_ms, ext_pings) = probe_pings(&server, &info).await;
     let mut sso_signed_in = false;
     let (user, username_changes) = match info.authentication.mode {
         Mode::Open => (None, None),
@@ -484,7 +520,7 @@ async fn probe(app: State<'_, App>, address: String) -> Reply<Probe> {
             }
         },
     };
-    Ok(Probe::of(&server.address, info, user, username_changes, sso_signed_in, ping_ms))
+    Ok(Probe::of(&server.address, info, user, username_changes, sso_signed_in, ping_ms, ext_pings))
 }
 
 #[tauri::command]
@@ -515,8 +551,8 @@ async fn sign_in_with(app: &App, username: &str, password: &str) -> anyhow::Resu
     sessions::save(&sessions::key(&server.address, &info.server_id, Mode::Accounts, ""), &session.access_token)?;
     app.signed_out.lock().unwrap().remove(&server.address);
     log::write(format!("Signed in as {} on {}", session.user.username, server.name));
-    let ping_ms = measure_ping_ms(&server).await;
-    Ok(Probe::of(&server.address, info, Some(session.user.username), session.username_changes, false, ping_ms))
+    let (ping_ms, ext_pings) = probe_pings(&server, &info).await;
+    Ok(Probe::of(&server.address, info, Some(session.user.username), session.username_changes, false, ping_ms, ext_pings))
 }
 
 #[tauri::command]
@@ -528,8 +564,8 @@ async fn sign_in_discord(app: State<'_, App>) -> Reply<Probe> {
         app.signed_out.lock().unwrap().remove(&server.address);
         // Try instant SSO from Central first; if not signed in on Central, fall back to browser OAuth.
         if let Some((user, changes)) = app.try_central_sso(&server, &backend, &info).await {
-            let ping_ms = measure_ping_ms(&server).await;
-            return Ok::<_, anyhow::Error>(Probe::of(&server.address, info, Some(user.username), changes, true, ping_ms));
+            let (ping_ms, ext_pings) = probe_pings(&server, &info).await;
+            return Ok::<_, anyhow::Error>(Probe::of(&server.address, info, Some(user.username), changes, true, ping_ms, ext_pings));
         }
         let start = backend.discord_start().await?;
         let (code, state) = tauri::async_runtime::spawn_blocking(move || discord::authorize(&start)).await??;
@@ -537,8 +573,8 @@ async fn sign_in_discord(app: State<'_, App>) -> Reply<Probe> {
         ensure!(session.server_id == info.server_id && session.mode == Mode::Discord, "The server settings changed. Please try again.");
         sessions::save(&sessions::key(&server.address, &info.server_id, Mode::Discord, ""), &session.access_token)?;
         log::write(format!("Signed in via Discord as {} on {}", session.user.username, server.name));
-        let ping_ms = measure_ping_ms(&server).await;
-        Ok::<_, anyhow::Error>(Probe::of(&server.address, info, Some(session.user.username), session.username_changes, false, ping_ms))
+        let (ping_ms, ext_pings) = probe_pings(&server, &info).await;
+        Ok::<_, anyhow::Error>(Probe::of(&server.address, info, Some(session.user.username), session.username_changes, false, ping_ms, ext_pings))
     }.await;
     Ok(result?)
 }
@@ -552,8 +588,8 @@ async fn change_username(app: State<'_, App>, username: String) -> Reply<Probe> 
         let Some((token, _)) = stored_user(&backend, &server, &info, "").await? else { bail!("Please sign in with Discord.") };
         let updated = backend.change_username(&token, username.trim()).await?;
         log::write(format!("Changed BattleCat username to {} on {}", updated.user.username, server.name));
-        let ping_ms = measure_ping_ms(&server).await;
-        Ok::<_, anyhow::Error>(Probe::of(&server.address, info, Some(updated.user.username), Some(updated.username_changes), false, ping_ms))
+        let (ping_ms, ext_pings) = probe_pings(&server, &info).await;
+        Ok::<_, anyhow::Error>(Probe::of(&server.address, info, Some(updated.user.username), Some(updated.username_changes), false, ping_ms, ext_pings))
     }.await;
     Ok(result?)
 }
@@ -844,7 +880,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             overview, select_server, check_address, add_server, rename_server, remove_server,
             trust_again, open_external_url, set_player_name, set_multiple_instances, set_allow_hosting,
-            set_input_fix, set_server_p2p, map_data, update_status, retry_update, open_logs, probe,
+            set_input_fix, set_server_p2p, set_server_region, map_data, update_status, retry_update, open_logs, probe,
             sign_in, register, sign_in_discord, change_username, sign_out, change_password, social,
             queue_join, queue_status, queue_leave, play
         ])

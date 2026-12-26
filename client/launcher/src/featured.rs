@@ -37,13 +37,14 @@ pub struct FeaturedServer {
 }
 
 impl FeaturedServer {
-    pub fn to_server(&self, stored_identity: Option<Identity>, prefer_p2p: bool) -> Server {
+    pub fn to_server(&self, stored_identity: Option<Identity>, prefer_p2p: bool, preferred_region: Option<String>) -> Server {
         let identity = stored_identity.or_else(|| self.pin.clone().map(Identity::Key));
         Server {
             name: self.name.clone(),
             address: self.address.clone(),
             identity,
             prefer_p2p,
+            preferred_region,
         }
     }
 }

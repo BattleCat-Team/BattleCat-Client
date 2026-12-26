@@ -1,7 +1,11 @@
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
 use anyhow::{Context, bail, ensure};
+use tokio::net::{TcpStream, lookup_host};
 use zeroize::Zeroize;
 
-use crate::backend::{Backend, Info, Mode, PeerService, User, UsernameChanges};
+use crate::backend::{Backend, ExtensionsInfo, Info, Mode, PeerService, User, UsernameChanges};
 use crate::featured::{self, FeaturedServer};
 use crate::game::Installation;
 use crate::host::Host;
@@ -10,6 +14,36 @@ use crate::servers::Server;
 use crate::settings::{self, Settings};
 use crate::trust::Identity;
 use crate::{fonts, log, sessions};
+
+pub async fn measure_host_ping_ms(host: &str, port: u16) -> Option<u32> {
+    let addr = tokio::time::timeout(Duration::from_secs(2), lookup_host((host, port)))
+        .await.ok()?.ok()?.next()?;
+    let started = Instant::now();
+    tokio::time::timeout(Duration::from_secs(3), TcpStream::connect(addr)).await.ok()?.ok()?;
+    Some(started.elapsed().as_millis().min(u32::MAX as u128) as u32)
+}
+
+pub async fn measure_extension_pings(extensions: &ExtensionsInfo) -> HashMap<String, u32> {
+    let mut handles = Vec::new();
+    for region in &extensions.regions {
+        if !region.online {
+            continue;
+        }
+        let id = region.id.clone();
+        let address = region.address.clone();
+        let port = region.ping_port;
+        handles.push(tokio::spawn(async move {
+            (id, measure_host_ping_ms(&address, port).await)
+        }));
+    }
+    let mut pings = HashMap::new();
+    for handle in handles {
+        if let Ok((id, Some(ms))) = handle.await {
+            pings.insert(id, ms);
+        }
+    }
+    pings
+}
 
 pub async fn stored_session(backend: &Backend, server: &Server, info: &Info, player: &str) -> anyhow::Result<Option<(String, User, Option<UsernameChanges>)>> {
     let key = sessions::key(&server.address, &info.server_id, info.authentication.mode, player);
@@ -103,7 +137,14 @@ pub async fn prepare(settings: &Settings, featured: &[FeaturedServer], player: &
             (session.access_token, session.user)
         }
     };
-    let ticket = backend.game_ticket(&token, use_p2p).await?;
+    let (routing_region, routing_pings) = if !use_p2p && let Some(ext) = &info.extensions {
+        let pings = measure_extension_pings(ext).await;
+        let region = server.preferred_region.clone().unwrap_or_else(|| "auto".to_owned());
+        (Some(region), Some(pings))
+    } else {
+        (None, None)
+    };
+    let ticket = backend.game_ticket(&token, use_p2p, routing_region.as_deref(), routing_pings.as_ref()).await?;
     let (host, port) = server.endpoint();
     let mut variables = vec![
         ("BATTLECAT_USER_ID", user.id),

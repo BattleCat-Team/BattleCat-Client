@@ -42,18 +42,20 @@ pub struct Server {
     pub identity: Option<Identity>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub prefer_p2p: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred_region: Option<String>,
 }
 
 impl Server {
     #[cfg(test)]
     pub fn local() -> Self {
-        Self { name: "Local server".into(), address: "https://127.0.0.1".into(), identity: None, prefer_p2p: false }
+        Self { name: "Local server".into(), address: "https://127.0.0.1".into(), identity: None, prefer_p2p: false, preferred_region: None }
     }
 
     pub fn new(name: &str, address: &str) -> anyhow::Result<Self> {
         let name = name.trim();
         ensure!(!name.is_empty() && name.chars().count() <= 40 && !name.chars().any(char::is_control), "Enter a server name of up to 40 characters.");
-        Ok(Self { name: name.into(), address: origin(address)?, identity: None, prefer_p2p: false })
+        Ok(Self { name: name.into(), address: origin(address)?, identity: None, prefer_p2p: false, preferred_region: None })
     }
 
     pub fn endpoint(&self) -> (String, u16) {

@@ -22,6 +22,8 @@ pub struct ServerPrefs {
     pub identity: Option<Identity>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub prefer_p2p: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred_region: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -72,7 +74,9 @@ impl Settings {
                 .or_else(|| fallback_custom.and_then(|s| s.identity.clone()));
             let prefer_p2p = prefs.map(|p| p.prefer_p2p)
                 .unwrap_or_else(|| fallback_custom.is_some_and(|s| s.prefer_p2p));
-            return Some(entry.to_server(identity, prefer_p2p));
+            let preferred_region = prefs.and_then(|p| p.preferred_region.clone())
+                .or_else(|| fallback_custom.and_then(|s| s.preferred_region.clone()));
+            return Some(entry.to_server(identity, prefer_p2p, preferred_region));
         }
         self.servers.iter().find(|server| server.address == address).cloned()
     }
@@ -81,7 +85,7 @@ impl Settings {
         self.resolve_server(featured, &self.selected)
             .or_else(|| featured.first().and_then(|entry| self.resolve_server(featured, &entry.address)))
             .or_else(|| self.servers.first().cloned())
-            .unwrap_or_else(|| crate::featured::official_default().to_server(None, false))
+            .unwrap_or_else(|| crate::featured::official_default().to_server(None, false, None))
     }
 
     pub fn prefer_p2p_for(&self, address: &str) -> bool {
@@ -89,6 +93,15 @@ impl Settings {
             return prefs.prefer_p2p;
         }
         self.servers.iter().find(|s| s.address == address).is_some_and(|s| s.prefer_p2p)
+    }
+
+    pub fn preferred_region_for(&self, address: &str) -> Option<String> {
+        if let Some(prefs) = self.featured_prefs.get(address)
+            && prefs.preferred_region.is_some()
+        {
+            return prefs.preferred_region.clone();
+        }
+        self.servers.iter().find(|s| s.address == address).and_then(|s| s.preferred_region.clone())
     }
 
     pub fn remember(&mut self, address: &str, identity: Option<Identity>) -> bool {
@@ -127,6 +140,20 @@ impl Settings {
         }
         ensure!(featured.iter().any(|s| s.address == address), "This server is not in the list.");
         self.featured_prefs.entry(address.to_owned()).or_default().prefer_p2p = enabled;
+        Ok(())
+    }
+
+    pub fn set_preferred_region(&mut self, featured: &[FeaturedServer], address: &str, region: Option<String>) -> anyhow::Result<()> {
+        let clean = region.map(|r| r.trim().to_owned()).filter(|r| !r.is_empty() && !r.eq_ignore_ascii_case("auto"));
+        if let Some(ref r) = clean {
+            ensure!(r.len() <= 64 && !r.chars().any(char::is_control), "Invalid region choice.");
+        }
+        if let Some(server) = self.servers.iter_mut().find(|s| s.address == address) {
+            server.preferred_region = clean;
+            return Ok(());
+        }
+        ensure!(featured.iter().any(|s| s.address == address), "This server is not in the list.");
+        self.featured_prefs.entry(address.to_owned()).or_default().preferred_region = clean;
         Ok(())
     }
 }
