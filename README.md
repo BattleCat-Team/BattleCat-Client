@@ -1,3 +1,5 @@
+Random fork i made to keep track of the overlay bug
+
 # BattleCat – Client
 
 XDefiant went offline in June 2025, and with it a game a lot of us still
