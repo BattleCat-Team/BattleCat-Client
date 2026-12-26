@@ -83,7 +83,7 @@ pub fn official_default() -> FeaturedServer {
         address: OFFICIAL_ADDRESS.into(),
         official: true,
         region: None,
-        description: "Official BattleCat main server. Your Discord account, progression, playlists, and friends list live here.".into(),
+        description: "Official BattleCat EU server. Hosts your account, friends list, and progression, with automatic sync to all linked featured servers".into(),
         discord_url: None,
         website_url: None,
         pin: None,

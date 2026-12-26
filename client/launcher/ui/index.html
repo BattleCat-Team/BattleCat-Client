@@ -24,7 +24,10 @@
     </div>
     <div class="server-groups">
       <div class="server-group" id="featured-group">
-        <h3>Featured</h3>
+        <div class="group-head">
+          <h3>Featured</h3>
+          <button id="featured-apply" class="group-link" type="button">Want yours here?</button>
+        </div>
         <ul id="featured-servers" class="servers featured-list" role="listbox" aria-label="Featured servers"></ul>
       </div>
       <div class="server-group" id="custom-group" hidden>
@@ -155,6 +158,21 @@
       </div>
     </form>
     <p id="username-notice" class="notice" role="status"></p>
+  </dialog>
+
+  <dialog id="featured-info-dialog">
+    <form method="dialog" class="dialog-head">
+      <h2>Feature your community server</h2>
+      <button class="icon" aria-label="Close">&times;</button>
+    </form>
+    <div class="stack">
+      <p>Want your community server listed in Featured? Contact the owners on the BattleCat Discord to get your server verified and added.</p>
+      <p class="muted">Featured servers connect with the main BattleCat network and can sync player data like progression, playlists, and friends lists.</p>
+      <div class="actions">
+        <button type="button" id="featured-info-discord" class="discord" hidden>Open BattleCat Discord</button>
+        <button type="button" id="featured-info-close">Close</button>
+      </div>
+    </div>
   </dialog>
 
   <dialog id="settings-dialog">

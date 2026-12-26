@@ -1,10 +1,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail, ensure};
 use serde::Serialize;
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager, State};
+use tokio::net::{TcpStream, lookup_host};
 use url::Url;
 use zeroize::Zeroize;
 
@@ -246,6 +248,8 @@ struct Probe {
     #[serde(skip_serializing_if = "Option::is_none")]
     capacity: Option<Capacity>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    ping_ms: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     discord_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     github_url: Option<String>,
@@ -255,7 +259,7 @@ struct Probe {
 }
 
 impl Probe {
-    fn of(address: &str, info: Info, user: Option<String>, username_changes: Option<UsernameChanges>, sso_signed_in: bool) -> Self {
+    fn of(address: &str, info: Info, user: Option<String>, username_changes: Option<UsernameChanges>, sso_signed_in: bool, ping_ms: Option<u32>) -> Self {
         let hosting = info.effective_hosting();
         let capacity = info.capacity;
         let federation = info.federation.clone();
@@ -270,6 +274,7 @@ impl Probe {
             hosting,
             federation,
             capacity,
+            ping_ms,
             discord_url,
             github_url,
             user,
@@ -277,6 +282,15 @@ impl Probe {
             sso_signed_in,
         }
     }
+}
+
+async fn measure_ping_ms(server: &Server) -> Option<u32> {
+    let (host, port) = server.endpoint();
+    let addr = tokio::time::timeout(Duration::from_secs(2), lookup_host((host.as_str(), port)))
+        .await.ok()?.ok()?.next()?;
+    let started = Instant::now();
+    tokio::time::timeout(Duration::from_secs(3), TcpStream::connect(addr)).await.ok()?.ok()?;
+    Some(started.elapsed().as_millis().min(u32::MAX as u128) as u32)
 }
 
 #[tauri::command]
@@ -302,7 +316,8 @@ async fn check_address(app: State<'_, App>, address: String) -> Reply<Probe> {
     if let Some(identity) = backend.identity() {
         app.checked.lock().unwrap().insert(server.address.clone(), identity);
     }
-    Ok(Probe::of(&server.address, info, None, None, false))
+    let ping_ms = measure_ping_ms(&server).await;
+    Ok(Probe::of(&server.address, info, None, None, false, ping_ms))
 }
 
 #[tauri::command]
@@ -451,6 +466,7 @@ fn prepare_hosting(handle: &AppHandle) {
 async fn probe(app: State<'_, App>, address: String) -> Reply<Probe> {
     let server = app.server(&address)?;
     let (backend, info) = app.connect(&server).await?;
+    let ping_ms = measure_ping_ms(&server).await;
     let mut sso_signed_in = false;
     let (user, username_changes) = match info.authentication.mode {
         Mode::Open => (None, None),
@@ -468,7 +484,7 @@ async fn probe(app: State<'_, App>, address: String) -> Reply<Probe> {
             }
         },
     };
-    Ok(Probe::of(&server.address, info, user, username_changes, sso_signed_in))
+    Ok(Probe::of(&server.address, info, user, username_changes, sso_signed_in, ping_ms))
 }
 
 #[tauri::command]
@@ -499,7 +515,8 @@ async fn sign_in_with(app: &App, username: &str, password: &str) -> anyhow::Resu
     sessions::save(&sessions::key(&server.address, &info.server_id, Mode::Accounts, ""), &session.access_token)?;
     app.signed_out.lock().unwrap().remove(&server.address);
     log::write(format!("Signed in as {} on {}", session.user.username, server.name));
-    Ok(Probe::of(&server.address, info, Some(session.user.username), session.username_changes, false))
+    let ping_ms = measure_ping_ms(&server).await;
+    Ok(Probe::of(&server.address, info, Some(session.user.username), session.username_changes, false, ping_ms))
 }
 
 #[tauri::command]
@@ -511,7 +528,8 @@ async fn sign_in_discord(app: State<'_, App>) -> Reply<Probe> {
         app.signed_out.lock().unwrap().remove(&server.address);
         // Try instant SSO from Central first; if not signed in on Central, fall back to browser OAuth.
         if let Some((user, changes)) = app.try_central_sso(&server, &backend, &info).await {
-            return Ok::<_, anyhow::Error>(Probe::of(&server.address, info, Some(user.username), changes, true));
+            let ping_ms = measure_ping_ms(&server).await;
+            return Ok::<_, anyhow::Error>(Probe::of(&server.address, info, Some(user.username), changes, true, ping_ms));
         }
         let start = backend.discord_start().await?;
         let (code, state) = tauri::async_runtime::spawn_blocking(move || discord::authorize(&start)).await??;
@@ -519,7 +537,8 @@ async fn sign_in_discord(app: State<'_, App>) -> Reply<Probe> {
         ensure!(session.server_id == info.server_id && session.mode == Mode::Discord, "The server settings changed. Please try again.");
         sessions::save(&sessions::key(&server.address, &info.server_id, Mode::Discord, ""), &session.access_token)?;
         log::write(format!("Signed in via Discord as {} on {}", session.user.username, server.name));
-        Ok::<_, anyhow::Error>(Probe::of(&server.address, info, Some(session.user.username), session.username_changes, false))
+        let ping_ms = measure_ping_ms(&server).await;
+        Ok::<_, anyhow::Error>(Probe::of(&server.address, info, Some(session.user.username), session.username_changes, false, ping_ms))
     }.await;
     Ok(result?)
 }
@@ -533,7 +552,8 @@ async fn change_username(app: State<'_, App>, username: String) -> Reply<Probe> 
         let Some((token, _)) = stored_user(&backend, &server, &info, "").await? else { bail!("Please sign in with Discord.") };
         let updated = backend.change_username(&token, username.trim()).await?;
         log::write(format!("Changed BattleCat username to {} on {}", updated.user.username, server.name));
-        Ok::<_, anyhow::Error>(Probe::of(&server.address, info, Some(updated.user.username), Some(updated.username_changes), false))
+        let ping_ms = measure_ping_ms(&server).await;
+        Ok::<_, anyhow::Error>(Probe::of(&server.address, info, Some(updated.user.username), Some(updated.username_changes), false, ping_ms))
     }.await;
     Ok(result?)
 }

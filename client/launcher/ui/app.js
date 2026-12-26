@@ -7,6 +7,10 @@ const element = (id) => document.getElementById(id);
 const ui = {
   featuredServers: element("featured-servers"),
   featuredGroup: element("featured-group"),
+  featuredApply: element("featured-apply"),
+  featuredInfoDialog: element("featured-info-dialog"),
+  featuredInfoDiscord: element("featured-info-discord"),
+  featuredInfoClose: element("featured-info-close"),
   customGroup: element("custom-group"),
   servers: element("servers"),
   view: element("view"),
@@ -115,6 +119,18 @@ function describe(entry) {
 
 const items = new Map();
 
+function formatPing(ms) {
+  if (typeof ms !== "number" || !Number.isFinite(ms)) return null;
+  return ms < 1 ? "<1 ms" : `${ms} ms`;
+}
+
+function pingQuality(ms) {
+  if (typeof ms !== "number" || !Number.isFinite(ms)) return "";
+  if (ms <= 75) return "good";
+  if (ms <= 140) return "fair";
+  return "poor";
+}
+
 function renderList() {
   const known = new Set(overview.servers.map(({ address }) => address));
   for (const [address, item] of items) {
@@ -132,11 +148,12 @@ function renderList() {
       if (!item) {
         item = document.createElement("li");
         item.setAttribute("role", "option");
-        item.innerHTML = '<span class="row-head"><span class="name"></span><span class="pill" hidden></span></span><span class="meta"><span class="dot"></span><span></span></span>';
+        item.innerHTML = '<span class="row-head"><span class="name"></span><span class="pill" hidden></span></span><span class="meta"><span class="dot"></span><span class="meta-label"></span><span class="ping" hidden></span></span>';
         item.addEventListener("click", () => select(address));
         items.set(address, item);
       }
-      const [state, meta] = describe(probes.get(address));
+      const entry = probes.get(address);
+      const [state, meta] = describe(entry);
       item.setAttribute("aria-selected", String(address === overview.selected));
       item.dataset.official = String(Boolean(official));
       item.querySelector(".name").textContent = name;
@@ -150,7 +167,16 @@ function renderList() {
       }
       item.querySelector(".dot").dataset.state = state;
       const metaText = region ? `${region} · ${meta}` : meta;
-      item.querySelector(".meta > span:last-child").textContent = metaText;
+      item.querySelector(".meta-label").textContent = metaText;
+      const pingEl = item.querySelector(".ping");
+      const pingText = formatPing(entry?.probe?.pingMs);
+      if (pingText) {
+        pingEl.hidden = false;
+        pingEl.textContent = pingText;
+        pingEl.dataset.quality = pingQuality(entry.probe.pingMs);
+      } else {
+        pingEl.hidden = true;
+      }
       if (container.children[index] !== item) container.insertBefore(item, container.children[index] ?? null);
     });
   };
@@ -283,6 +309,13 @@ function renderView() {
   const details = part(body, "field", "details");
   detail(details, "Status", state === "online" ? "Online" : meta);
   if (playersText) detail(details, "Players", playersText).id = "player-count";
+  const pingText = formatPing(entry?.probe?.pingMs);
+  if (pingText) {
+    const cell = detail(details, "Ping", pingText);
+    cell.id = "server-ping";
+    cell.className = "ping";
+    cell.dataset.quality = pingQuality(entry.probe.pingMs);
+  }
   detail(details, "Address", server.address.replace(/^https:\/\//, ""));
   if (server.region) detail(details, "Region", server.region);
   if (entry?.probe) {
@@ -715,6 +748,24 @@ async function select(address) {
   if (!probes.get(address)?.probe) await probeServer(address);
 }
 
+ui.featuredApply.addEventListener("click", () => {
+  const official = overview?.servers?.find((s) => s.official);
+  const officialProbe = official ? probes.get(official.address)?.probe : null;
+  const discordUrl = official?.discordUrl || officialProbe?.discordUrl || null;
+  ui.featuredInfoDiscord.hidden = !discordUrl;
+  ui.featuredInfoDiscord.dataset.url = discordUrl ?? "";
+  show(ui.featuredInfoDialog);
+});
+
+ui.featuredInfoClose.addEventListener("click", () => dismiss(ui.featuredInfoDialog));
+
+ui.featuredInfoDiscord.addEventListener("click", async () => {
+  const url = ui.featuredInfoDiscord.dataset.url;
+  if (!url) return;
+  try { await invoke("open_external_url", { url }); }
+  catch (failure) { say(ui.notice, failure.message, true); }
+});
+
 element("add").addEventListener("click", () => {
   ui.check.reset();
   ui.confirm.reset();
@@ -1084,8 +1135,15 @@ setInterval(async () => {
     const playersText = formatPlayers(fresh.capacity);
     const cell = element("player-count");
     if (cell && playersText) cell.textContent = playersText;
+    const pingText = formatPing(fresh.pingMs);
+    const pingCell = element("server-ping");
+    if (pingCell && pingText) {
+      pingCell.textContent = pingText;
+      pingCell.dataset.quality = pingQuality(fresh.pingMs);
+    }
     const statusText = ui.view.querySelector('[data-field="status-text"]');
     if (statusText && fresh.supported) statusText.textContent = playersText ? `Online · ${playersText}` : "Online";
+    renderList();
   } catch {}
 }, 30000);
 
