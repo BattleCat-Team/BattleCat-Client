@@ -1,13 +1,15 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use anyhow::{Context, bail, ensure};
 use serde::Serialize;
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager, State};
+use url::Url;
 use zeroize::Zeroize;
 
-use crate::backend::{Backend, Capacity, Hosting, IdentityChanged, Info, Mode, QueueStatus, ServerFull, UsernameChanges};
+use crate::backend::{Backend, Capacity, FederationInfo, Hosting, IdentityChanged, Info, Mode, QueueStatus, ServerFull, User, UsernameChanges};
+use crate::featured::{self, FeaturedServer};
 use crate::game::Installation;
 use crate::play::{self, stored_session, stored_user, version_allowed};
 use crate::servers::Server;
@@ -18,6 +20,8 @@ use crate::{discord, host, log, maps, sessions};
 
 struct App {
     settings: Mutex<Settings>,
+    featured: Mutex<Vec<FeaturedServer>>,
+    signed_out: Mutex<HashSet<String>>,
     player: Option<String>,
     running: Mutex<Vec<String>>,
     checked: Mutex<HashMap<String, Identity>>,
@@ -32,28 +36,84 @@ impl App {
         self.settings.lock().unwrap().clone()
     }
 
+    fn featured(&self) -> Vec<FeaturedServer> {
+        self.featured.lock().unwrap().clone()
+    }
+
     fn server(&self, address: &str) -> anyhow::Result<Server> {
-        self.settings().servers.into_iter().find(|server| server.address == address).context("This server is not in the list.")
+        let settings = self.settings();
+        let featured = self.featured();
+        settings.resolve_server(&featured, address).context("This server is not in the list.")
+    }
+
+    fn selected_server(&self) -> Server {
+        let settings = self.settings();
+        let featured = self.featured();
+        settings.selected_server(&featured)
+    }
+
+    fn overview_snapshot(&self) -> Overview {
+        let settings = self.settings();
+        let featured = self.featured();
+        Overview::of(&settings, &featured, self.player.as_deref())
     }
 
     async fn connect(&self, server: &Server) -> anyhow::Result<(Backend, Info)> {
         let backend = Backend::new(server)?;
         let info = backend.info().await?;
         if server.identity.is_none() {
-            self.change(|settings| { settings.remember(&server.address, backend.identity()); Ok(()) })?;
+            self.change(|settings, _| { settings.remember(&server.address, backend.identity()); Ok(()) })?;
         }
         Ok((backend, info))
     }
 
-    fn change(&self, change: impl FnOnce(&mut Settings) -> anyhow::Result<()>) -> anyhow::Result<Overview> {
+    /// Attempts automatic SSO from the player's stored Central BattleCat Discord session
+    /// into a federated community node without opening a browser window.
+    async fn try_central_sso(&self, target_server: &Server, target_backend: &Backend, target_info: &Info)
+        -> Option<(User, Option<UsernameChanges>)>
+    {
+        if target_info.authentication.mode != Mode::Discord {
+            return None;
+        }
+        let fed = target_info.federation.as_ref()?;
+        if fed.role != "node" {
+            return None;
+        }
+        let central_url = fed.central_url.as_deref()?;
+        if central_url == target_server.address {
+            return None;
+        }
+        let central_server = self.server(central_url).ok().unwrap_or_else(|| Server {
+            name: "BattleCat Official".into(),
+            address: central_url.to_owned(),
+            identity: self.settings().featured_prefs.get(central_url).and_then(|p| p.identity.clone()),
+            prefer_p2p: false,
+        });
+        let (central_backend, central_info) = self.connect(&central_server).await.ok()?;
+        let (central_token, _, _) = stored_session(&central_backend, &central_server, &central_info, "").await.ok()??;
+        let handoff_code = central_backend.federation_handoff(&central_token).await.ok()?;
+        let session = target_backend.discord_sso(&handoff_code).await.ok()?;
+        if session.server_id != target_info.server_id || session.mode != Mode::Discord {
+            return None;
+        }
+        let key = sessions::key(&target_server.address, &target_info.server_id, Mode::Discord, "");
+        if sessions::save(&key, &session.access_token).is_err() {
+            return None;
+        }
+        log::write(format!("Signed in via BattleCat SSO as {} on {}", session.user.username, target_server.name));
+        Some((session.user, session.username_changes))
+    }
+
+    fn change(&self, change: impl FnOnce(&mut Settings, &[FeaturedServer]) -> anyhow::Result<()>) -> anyhow::Result<Overview> {
+        let featured = self.featured();
         let mut settings = self.settings.lock().unwrap();
         let mut changed = settings.clone();
-        change(&mut changed)?;
+        change(&mut changed, &featured)?;
         if changed != *settings {
             settings::save(&changed)?;
             *settings = changed;
         }
-        Ok(Overview::of(&settings, self.player.as_deref()))
+        Ok(Overview::of(&settings, &featured, self.player.as_deref()))
     }
 
     fn claim(&self, profile: &str, mode: Mode) -> anyhow::Result<()> {
@@ -96,7 +156,7 @@ impl From<anyhow::Error> for Failure {
 
 type Reply<T> = Result<T, Failure>;
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Overview {
     servers: Vec<Entry>,
@@ -108,19 +168,67 @@ struct Overview {
     version: &'static str,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Entry {
     name: String,
     address: String,
     prefer_p2p: bool,
+    featured: bool,
+    official: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    region: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    discord_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    website_url: Option<String>,
 }
 
 impl Overview {
-    fn of(settings: &Settings, player: Option<&str>) -> Self {
-        Self { servers: settings.servers.iter().map(|server| Entry { name: server.name.clone(), address: server.address.clone(), prefer_p2p: server.prefer_p2p }).collect(),
-            selected: settings.server().address.clone(), player_name: player.unwrap_or(&settings.player_name).to_owned(),
-            multiple_instances: settings.multiple_instances, allow_hosting: settings.allow_hosting, input_fix: settings.input_fix, version: env!("CARGO_PKG_VERSION") }
+    fn of(settings: &Settings, featured: &[FeaturedServer], player: Option<&str>) -> Self {
+        let mut servers = Vec::with_capacity(featured.len() + settings.servers.len());
+        let mut seen = HashSet::new();
+        for entry in featured {
+            seen.insert(entry.address.clone());
+            servers.push(Entry {
+                name: entry.name.clone(),
+                address: entry.address.clone(),
+                prefer_p2p: settings.prefer_p2p_for(&entry.address),
+                featured: true,
+                official: entry.official,
+                region: entry.region.clone(),
+                description: (!entry.description.is_empty()).then(|| entry.description.clone()),
+                discord_url: entry.discord_url.clone(),
+                website_url: entry.website_url.clone(),
+            });
+        }
+        for server in &settings.servers {
+            if seen.insert(server.address.clone()) {
+                servers.push(Entry {
+                    name: server.name.clone(),
+                    address: server.address.clone(),
+                    prefer_p2p: server.prefer_p2p,
+                    featured: false,
+                    official: false,
+                    region: None,
+                    description: None,
+                    discord_url: None,
+                    website_url: None,
+                });
+            }
+        }
+        let selected = settings.selected_server(featured).address;
+        Self {
+            servers,
+            selected,
+            player_name: player.unwrap_or(&settings.player_name).to_owned(),
+            multiple_instances: settings.multiple_instances,
+            allow_hosting: settings.allow_hosting,
+            input_fix: settings.input_fix,
+            version: env!("CARGO_PKG_VERSION"),
+        }
     }
 }
 
@@ -133,29 +241,53 @@ struct Probe {
     registration: bool,
     supported: bool,
     hosting: Hosting,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    federation: Option<FederationInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     capacity: Option<Capacity>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    discord_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    github_url: Option<String>,
     user: Option<String>,
     username_changes: Option<UsernameChanges>,
+    sso_signed_in: bool,
 }
 
 impl Probe {
-    fn of(address: &str, info: Info, user: Option<String>, username_changes: Option<UsernameChanges>) -> Self {
+    fn of(address: &str, info: Info, user: Option<String>, username_changes: Option<UsernameChanges>, sso_signed_in: bool) -> Self {
         let hosting = info.effective_hosting();
         let capacity = info.capacity;
-        Self { address: address.to_owned(), supported: version_allowed(&info), name: info.name, mode: info.authentication.mode,
-            registration: info.authentication.registration_enabled, hosting, capacity, user, username_changes }
+        let federation = info.federation.clone();
+        let discord_url = info.discord_url.clone();
+        let github_url = info.github_url.clone();
+        Self {
+            address: address.to_owned(),
+            supported: version_allowed(&info),
+            name: info.name,
+            mode: info.authentication.mode,
+            registration: info.authentication.registration_enabled,
+            hosting,
+            federation,
+            capacity,
+            discord_url,
+            github_url,
+            user,
+            username_changes,
+            sso_signed_in,
+        }
     }
 }
 
 #[tauri::command]
 fn overview(app: State<'_, App>) -> Overview {
-    Overview::of(&app.settings(), app.player.as_deref())
+    app.overview_snapshot()
 }
 
 #[tauri::command]
 fn select_server(app: State<'_, App>, address: String) -> Reply<Overview> {
-    Ok(app.change(|settings| {
-        ensure!(settings.servers.iter().any(|server| server.address == address), "This server is not in the list.");
+    Ok(app.change(|settings, featured| {
+        ensure!(settings.resolve_server(featured, &address).is_some(), "This server is not in the list.");
         settings.selected = address;
         Ok(())
     })?)
@@ -164,13 +296,13 @@ fn select_server(app: State<'_, App>, address: String) -> Reply<Overview> {
 #[tauri::command]
 async fn check_address(app: State<'_, App>, address: String) -> Reply<Probe> {
     let server = Server::new("Server", &address)?;
-    ensure_new(&app.settings(), &server)?;
+    ensure_new(&app.settings(), &app.featured(), &server)?;
     let backend = Backend::new(&server)?;
     let info = backend.info().await?;
     if let Some(identity) = backend.identity() {
         app.checked.lock().unwrap().insert(server.address.clone(), identity);
     }
-    Ok(Probe::of(&server.address, info, None, None))
+    Ok(Probe::of(&server.address, info, None, None, false))
 }
 
 #[tauri::command]
@@ -178,23 +310,28 @@ fn add_server(app: State<'_, App>, name: String, address: String) -> Reply<Overv
     let mut server = Server::new(&name, &address)?;
     server.identity = app.checked.lock().unwrap().remove(&server.address);
     log::write(format!("Added the server {} ({})", server.name, server.address));
-    Ok(app.change(|settings| {
-        ensure_new(settings, &server)?;
+    Ok(app.change(|settings, featured| {
+        ensure_new(settings, featured, &server)?;
         settings.selected = server.address.clone();
         settings.servers.push(server);
         Ok(())
     })?)
 }
 
-fn ensure_new(settings: &Settings, server: &Server) -> anyhow::Result<()> {
-    ensure!(!settings.servers.iter().any(|known| known.address == server.address), "This server is already in the list.");
+fn ensure_new(settings: &Settings, featured: &[FeaturedServer], server: &Server) -> anyhow::Result<()> {
+    ensure!(
+        !featured.iter().any(|known| known.address == server.address)
+            && !settings.servers.iter().any(|known| known.address == server.address),
+        "This server is already in the list."
+    );
     Ok(())
 }
 
 #[tauri::command]
 fn rename_server(app: State<'_, App>, address: String, name: String) -> Reply<Overview> {
     let renamed = Server::new(&name, &address)?;
-    Ok(app.change(|settings| {
+    Ok(app.change(|settings, featured| {
+        ensure!(!featured.iter().any(|s| s.address == renamed.address), "Featured servers cannot be renamed.");
         let server = settings.servers.iter_mut().find(|server| server.address == renamed.address).context("This server is not in the list.")?;
         server.name = renamed.name;
         Ok(())
@@ -203,11 +340,11 @@ fn rename_server(app: State<'_, App>, address: String, name: String) -> Reply<Ov
 
 #[tauri::command]
 fn remove_server(app: State<'_, App>, address: String) -> Reply<Overview> {
-    Ok(app.change(|settings| {
-        ensure!(settings.servers.len() > 1, "Keep at least one server.");
+    Ok(app.change(|settings, featured| {
+        ensure!(!featured.iter().any(|s| s.address == address), "Featured servers cannot be removed.");
         settings.servers.retain(|server| server.address != address);
         if settings.selected == address {
-            settings.selected = settings.servers[0].address.clone();
+            settings.selected = settings.selected_server(featured).address;
         }
         Ok(())
     })?)
@@ -216,16 +353,27 @@ fn remove_server(app: State<'_, App>, address: String) -> Reply<Overview> {
 #[tauri::command]
 fn trust_again(app: State<'_, App>, address: String) -> Reply<Overview> {
     log::write(format!("Trusting the new identity of {address}"));
-    Ok(app.change(|settings| {
-        settings.servers.iter_mut().find(|server| server.address == address).context("This server is not in the list.")?.identity = None;
+    Ok(app.change(|settings, featured| settings.clear_identity(featured, &address))?)
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Reply<()> {
+    let result = (|| -> anyhow::Result<()> {
+        let parsed = Url::parse(url.trim()).context("Invalid web link.")?;
+        ensure!(
+            parsed.scheme() == "https" && parsed.has_host() && parsed.username().is_empty() && parsed.password().is_none() && url.len() <= 1024,
+            "Only HTTPS links can be opened."
+        );
+        discord::open_browser(parsed.as_str()).map_err(|_| anyhow::anyhow!("Could not open the link in your browser."))?;
         Ok(())
-    })?)
+    })();
+    Ok(result?)
 }
 
 #[tauri::command]
 fn set_player_name(app: State<'_, App>, name: String) -> Reply<Overview> {
     let name = name.trim().to_owned();
-    Ok(app.change(|settings| {
+    Ok(app.change(|settings, _| {
         ensure!(!name.is_empty() && name.len() <= 64 && !name.chars().any(char::is_control), "Choose a name of up to 64 characters.");
         settings.player_name = name;
         Ok(())
@@ -234,7 +382,7 @@ fn set_player_name(app: State<'_, App>, name: String) -> Reply<Overview> {
 
 #[tauri::command]
 fn set_multiple_instances(app: State<'_, App>, enabled: bool) -> Reply<Overview> {
-    Ok(app.change(|settings| {
+    Ok(app.change(|settings, _| {
         settings.multiple_instances = enabled;
         Ok(())
     })?)
@@ -242,7 +390,7 @@ fn set_multiple_instances(app: State<'_, App>, enabled: bool) -> Reply<Overview>
 
 #[tauri::command]
 fn set_allow_hosting(handle: AppHandle, app: State<'_, App>, enabled: bool) -> Reply<Overview> {
-    let overview = app.change(|settings| {
+    let overview = app.change(|settings, _| {
         settings.allow_hosting = enabled;
         Ok(())
     })?;
@@ -252,7 +400,7 @@ fn set_allow_hosting(handle: AppHandle, app: State<'_, App>, enabled: bool) -> R
 
 #[tauri::command]
 fn set_input_fix(app: State<'_, App>, enabled: bool) -> Reply<Overview> {
-    Ok(app.change(|settings| {
+    Ok(app.change(|settings, _| {
         settings.input_fix = enabled;
         Ok(())
     })?)
@@ -260,11 +408,7 @@ fn set_input_fix(app: State<'_, App>, enabled: bool) -> Reply<Overview> {
 
 #[tauri::command]
 fn set_server_p2p(app: State<'_, App>, address: String, enabled: bool) -> Reply<Overview> {
-    Ok(app.change(|settings| {
-        settings.servers.iter_mut().find(|server| server.address == address)
-            .context("This server is not in the list.")?.prefer_p2p = enabled;
-        Ok(())
-    })?)
+    Ok(app.change(|settings, featured| settings.set_prefer_p2p(featured, &address, enabled))?)
 }
 
 #[tauri::command]
@@ -307,14 +451,24 @@ fn prepare_hosting(handle: &AppHandle) {
 async fn probe(app: State<'_, App>, address: String) -> Reply<Probe> {
     let server = app.server(&address)?;
     let (backend, info) = app.connect(&server).await?;
+    let mut sso_signed_in = false;
     let (user, username_changes) = match info.authentication.mode {
         Mode::Open => (None, None),
         Mode::Accounts | Mode::Discord => match stored_session(&backend, &server, &info, "").await? {
             Some((_, user, changes)) => (Some(user.username), changes),
-            None => (None, None),
+            None => {
+                let allow_auto_sso = info.authentication.mode == Mode::Discord
+                    && !app.signed_out.lock().unwrap().contains(&server.address);
+                if allow_auto_sso && let Some((user, changes)) = app.try_central_sso(&server, &backend, &info).await {
+                    sso_signed_in = true;
+                    (Some(user.username), changes)
+                } else {
+                    (None, None)
+                }
+            }
         },
     };
-    Ok(Probe::of(&server.address, info, user, username_changes))
+    Ok(Probe::of(&server.address, info, user, username_changes, sso_signed_in))
 }
 
 #[tauri::command]
@@ -327,7 +481,7 @@ async fn sign_in(app: State<'_, App>, username: String, mut password: String) ->
 #[tauri::command]
 async fn register(app: State<'_, App>, username: String, mut password: String) -> Reply<Probe> {
     let result = async {
-        let server = app.settings().server().clone();
+        let server = app.selected_server();
         let (backend, _) = app.connect(&server).await?;
         backend.register(&username, &password).await?;
         log::write(format!("Created the account {username} on {}", server.name));
@@ -338,28 +492,34 @@ async fn register(app: State<'_, App>, username: String, mut password: String) -
 }
 
 async fn sign_in_with(app: &App, username: &str, password: &str) -> anyhow::Result<Probe> {
-    let server = app.settings().server().clone();
+    let server = app.selected_server();
     let (backend, info) = app.connect(&server).await?;
     let session = backend.login(username, password).await?;
     ensure!(session.server_id == info.server_id && session.mode == info.authentication.mode, "The server settings changed. Please try again.");
     sessions::save(&sessions::key(&server.address, &info.server_id, Mode::Accounts, ""), &session.access_token)?;
+    app.signed_out.lock().unwrap().remove(&server.address);
     log::write(format!("Signed in as {} on {}", session.user.username, server.name));
-    Ok(Probe::of(&server.address, info, Some(session.user.username), session.username_changes))
+    Ok(Probe::of(&server.address, info, Some(session.user.username), session.username_changes, false))
 }
 
 #[tauri::command]
 async fn sign_in_discord(app: State<'_, App>) -> Reply<Probe> {
     let result = async {
-        let server = app.settings().server().clone();
+        let server = app.selected_server();
         let (backend, info) = app.connect(&server).await?;
         ensure!(info.authentication.mode == Mode::Discord, "This server does not use Discord sign-in.");
+        app.signed_out.lock().unwrap().remove(&server.address);
+        // Try instant SSO from Central first; if not signed in on Central, fall back to browser OAuth.
+        if let Some((user, changes)) = app.try_central_sso(&server, &backend, &info).await {
+            return Ok::<_, anyhow::Error>(Probe::of(&server.address, info, Some(user.username), changes, true));
+        }
         let start = backend.discord_start().await?;
         let (code, state) = tauri::async_runtime::spawn_blocking(move || discord::authorize(&start)).await??;
         let session = backend.discord_exchange(&code, &state).await?;
         ensure!(session.server_id == info.server_id && session.mode == Mode::Discord, "The server settings changed. Please try again.");
         sessions::save(&sessions::key(&server.address, &info.server_id, Mode::Discord, ""), &session.access_token)?;
         log::write(format!("Signed in via Discord as {} on {}", session.user.username, server.name));
-        Ok::<_, anyhow::Error>(Probe::of(&server.address, info, Some(session.user.username), session.username_changes))
+        Ok::<_, anyhow::Error>(Probe::of(&server.address, info, Some(session.user.username), session.username_changes, false))
     }.await;
     Ok(result?)
 }
@@ -367,26 +527,27 @@ async fn sign_in_discord(app: State<'_, App>) -> Reply<Probe> {
 #[tauri::command]
 async fn change_username(app: State<'_, App>, username: String) -> Reply<Probe> {
     let result = async {
-        let server = app.settings().server().clone();
+        let server = app.selected_server();
         let (backend, info) = app.connect(&server).await?;
         ensure!(info.authentication.mode == Mode::Discord, "Username changes are only available with Discord sign-in.");
         let Some((token, _)) = stored_user(&backend, &server, &info, "").await? else { bail!("Please sign in with Discord.") };
         let updated = backend.change_username(&token, username.trim()).await?;
         log::write(format!("Changed BattleCat username to {} on {}", updated.user.username, server.name));
-        Ok::<_, anyhow::Error>(Probe::of(&server.address, info, Some(updated.user.username), Some(updated.username_changes)))
+        Ok::<_, anyhow::Error>(Probe::of(&server.address, info, Some(updated.user.username), Some(updated.username_changes), false))
     }.await;
     Ok(result?)
 }
 
 #[tauri::command]
 async fn sign_out(app: State<'_, App>) -> Reply<()> {
-    let server = app.settings().server().clone();
+    let server = app.selected_server();
     let (backend, info) = app.connect(&server).await?;
     let key = sessions::key(&server.address, &info.server_id, info.authentication.mode, "");
     if let Some(token) = sessions::load(&key) {
         backend.logout(&token).await?;
     }
     sessions::remove(&key);
+    app.signed_out.lock().unwrap().insert(server.address.clone());
     log::write(format!("Signed out of {}", server.name));
     Ok(())
 }
@@ -394,7 +555,7 @@ async fn sign_out(app: State<'_, App>) -> Reply<()> {
 #[tauri::command]
 async fn change_password(app: State<'_, App>, mut current: String, mut new: String) -> Reply<()> {
     let result = async {
-        let server = app.settings().server().clone();
+        let server = app.selected_server();
         let (backend, info) = app.connect(&server).await?;
         let Some((token, _)) = stored_user(&backend, &server, &info, "").await? else { bail!("Please sign in again.") };
         backend.change_password(&token, &current, &new).await?;
@@ -410,11 +571,11 @@ async fn change_password(app: State<'_, App>, mut current: String, mut new: Stri
 async fn social(app: State<'_, App>, action: String, value: String) -> Reply<serde_json::Value> {
     let result = async {
         let settings = app.settings();
-        let server = settings.server();
-        let (backend, info) = app.connect(server).await?;
+        let server = app.selected_server();
+        let (backend, info) = app.connect(&server).await?;
         let mode = info.authentication.mode;
         let player = if mode == Mode::Open { app.player.as_deref().unwrap_or(&settings.player_name) } else { "" };
-        let (token, user) = match stored_user(&backend, server, &info, player).await? {
+        let (token, user) = match stored_user(&backend, &server, &info, player).await? {
             Some(session) => session,
             None if action == "notifications" => return Ok(serde_json::Value::Null),
             None if mode == Mode::Accounts => bail!("Please sign in."),
@@ -491,10 +652,36 @@ fn start_update(handle: AppHandle) {
     });
 }
 
+fn refresh_featured(handle: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        match featured::fetch().await {
+            Ok(list) => {
+                let app = handle.state::<App>();
+                let changed = {
+                    let mut current = app.featured.lock().unwrap();
+                    if *current != list {
+                        *current = list;
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if changed {
+                    log::write("Refreshed featured servers list");
+                    let _ = handle.emit("featured", app.overview_snapshot());
+                }
+            }
+            Err(error) => {
+                log::write(format!("Featured servers refresh skipped: {error:#}"));
+            }
+        }
+    });
+}
+
 async fn queue_session(app: &App) -> anyhow::Result<(Backend, String)> {
     let settings = app.settings();
-    let server = settings.server();
-    let (backend, info) = app.connect(server).await?;
+    let server = app.selected_server();
+    let (backend, info) = app.connect(&server).await?;
     let mode = info.authentication.mode;
     let player = if mode == Mode::Open {
         app.player.clone().unwrap_or_else(|| settings.player_name.clone())
@@ -502,7 +689,7 @@ async fn queue_session(app: &App) -> anyhow::Result<(Backend, String)> {
         String::new()
     };
     let profile = sessions::key(&server.address, &info.server_id, mode, &player);
-    let token = match stored_user(&backend, server, &info, &player).await? {
+    let token = match stored_user(&backend, &server, &info, &player).await? {
         Some((token, _)) => token,
         None if mode == Mode::Accounts => bail!("Please sign in."),
         None if mode == Mode::Discord => bail!("Please sign in with Discord."),
@@ -541,9 +728,11 @@ async fn play(handle: AppHandle, app: State<'_, App>) -> Reply<()> {
         return Err(anyhow::anyhow!("Wait until the update has finished.").into());
     }
     let settings = app.settings();
+    let featured = app.featured();
     let player = app.player.clone().unwrap_or_else(|| settings.player_name.clone());
-    let (start, identity) = play::prepare(&settings, &player).await?;
-    app.change(|settings| { settings.remember(&settings.server().address.clone(), identity); Ok(()) })?;
+    let (start, identity) = play::prepare(&settings, &featured, &player).await?;
+    let selected_address = settings.selected_server(&featured).address;
+    app.change(|settings, _| { settings.remember(&selected_address, identity); Ok(()) })?;
     app.claim(&start.profile, start.mode)?;
     let profile = start.profile.clone();
     let started = async {
@@ -613,17 +802,32 @@ pub fn run() {
         }
         return;
     }
-    let app = App { settings: Mutex::new(settings::load()), player: options.player, running: Mutex::new(Vec::new()),
-        checked: Mutex::new(HashMap::new()), update: Mutex::new(Status::Checking), maps: Mutex::default(), download: Mutex::default() };
+    let app = App {
+        settings: Mutex::new(settings::load()),
+        featured: Mutex::new(featured::load_cached()),
+        signed_out: Mutex::new(HashSet::new()),
+        player: options.player,
+        running: Mutex::new(Vec::new()),
+        checked: Mutex::new(HashMap::new()),
+        update: Mutex::new(Status::Checking),
+        maps: Mutex::default(),
+        download: Mutex::default(),
+    };
     let built = tauri::Builder::default()
         .manage(app)
         .setup(|tauri| {
             start_update(tauri.handle().clone());
+            refresh_featured(tauri.handle().clone());
             prepare_hosting(tauri.handle());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![overview, select_server, check_address, add_server, rename_server, remove_server,
-            trust_again, set_player_name, set_multiple_instances, set_allow_hosting, set_input_fix, set_server_p2p, map_data, update_status, retry_update, open_logs, probe, sign_in, register, sign_in_discord, change_username, sign_out, change_password, social, queue_join, queue_status, queue_leave, play])
+        .invoke_handler(tauri::generate_handler![
+            overview, select_server, check_address, add_server, rename_server, remove_server,
+            trust_again, open_external_url, set_player_name, set_multiple_instances, set_allow_hosting,
+            set_input_fix, set_server_p2p, map_data, update_status, retry_update, open_logs, probe,
+            sign_in, register, sign_in_discord, change_username, sign_out, change_password, social,
+            queue_join, queue_status, queue_leave, play
+        ])
         .run(tauri::generate_context!());
     if let Err(error) = built {
         log::write(format!("The window could not open: {error}"));

@@ -5,6 +5,9 @@ const { listen } = window.__TAURI__.event;
 
 const element = (id) => document.getElementById(id);
 const ui = {
+  featuredServers: element("featured-servers"),
+  featuredGroup: element("featured-group"),
+  customGroup: element("custom-group"),
   servers: element("servers"),
   view: element("view"),
   notice: element("notice"),
@@ -117,22 +120,43 @@ function renderList() {
   for (const [address, item] of items) {
     if (!known.has(address)) { item.remove(); items.delete(address); }
   }
-  overview.servers.forEach(({ name, address }, index) => {
-    let item = items.get(address);
-    if (!item) {
-      item = document.createElement("li");
-      item.setAttribute("role", "option");
-      item.innerHTML = '<span class="name"></span><span class="meta"><span class="dot"></span><span></span></span>';
-      item.addEventListener("click", () => select(address));
-      items.set(address, item);
-    }
-    const [state, meta] = describe(probes.get(address));
-    item.setAttribute("aria-selected", String(address === overview.selected));
-    item.querySelector(".name").textContent = name;
-    item.querySelector(".dot").dataset.state = state;
-    item.querySelector(".meta > span:last-child").textContent = meta;
-    if (ui.servers.children[index] !== item) ui.servers.insertBefore(item, ui.servers.children[index] ?? null);
-  });
+  const featuredList = overview.servers.filter((server) => server.featured);
+  const customList = overview.servers.filter((server) => !server.featured);
+  ui.featuredGroup.hidden = featuredList.length === 0;
+  ui.customGroup.hidden = customList.length === 0;
+
+  const populate = (container, list) => {
+    list.forEach((server, index) => {
+      const { name, address, featured, official, region } = server;
+      let item = items.get(address);
+      if (!item) {
+        item = document.createElement("li");
+        item.setAttribute("role", "option");
+        item.innerHTML = '<span class="row-head"><span class="name"></span><span class="pill" hidden></span></span><span class="meta"><span class="dot"></span><span></span></span>';
+        item.addEventListener("click", () => select(address));
+        items.set(address, item);
+      }
+      const [state, meta] = describe(probes.get(address));
+      item.setAttribute("aria-selected", String(address === overview.selected));
+      item.dataset.official = String(Boolean(official));
+      item.querySelector(".name").textContent = name;
+      const pill = item.querySelector(".pill");
+      if (featured) {
+        pill.hidden = false;
+        pill.textContent = official ? "Official" : "Trusted";
+        pill.className = `pill ${official ? "official" : "trusted"}`;
+      } else {
+        pill.hidden = true;
+      }
+      item.querySelector(".dot").dataset.state = state;
+      const metaText = region ? `${region} · ${meta}` : meta;
+      item.querySelector(".meta > span:last-child").textContent = metaText;
+      if (container.children[index] !== item) container.insertBefore(item, container.children[index] ?? null);
+    });
+  };
+
+  populate(ui.featuredServers, featuredList);
+  populate(ui.servers, customList);
 }
 
 let slot = null;
@@ -161,6 +185,25 @@ function formatPlayers(capacity) {
   return active === 1 ? "1 online" : `${active} online`;
 }
 
+function makeChip(text, kind = "") {
+  const chip = document.createElement("span");
+  chip.className = kind ? `sync-chip ${kind}` : "sync-chip";
+  chip.textContent = text;
+  return chip;
+}
+
+function makeLinkButton(label, url, className = "") {
+  const button = document.createElement("button");
+  button.type = "button";
+  if (className) button.className = className;
+  button.textContent = label;
+  button.addEventListener("click", async () => {
+    try { await invoke("open_external_url", { url }); }
+    catch (failure) { say(ui.notice, failure.message, true); }
+  });
+  return button;
+}
+
 function renderView() {
   const server = selected();
   const entry = probes.get(server.address);
@@ -170,21 +213,86 @@ function renderView() {
   part(head, "field", "address").textContent = server.address.replace(/^https:\/\//, "");
   part(head, "field", "status").dataset.state = state;
   part(head, "field", "status").querySelector(".dot").dataset.state = state;
+  const featuredBadge = part(head, "field", "featured-badge");
+  if (server.featured) {
+    featuredBadge.hidden = false;
+    featuredBadge.textContent = server.official ? "Official" : "Featured Community";
+    featuredBadge.className = `badge ${server.official ? "official" : "trusted"}`;
+  }
+  const regionBadge = part(head, "field", "region-badge");
+  if (server.region) {
+    regionBadge.hidden = false;
+    regionBadge.textContent = server.region;
+  }
   const playersText = entry?.probe ? formatPlayers(entry.probe.capacity) : null;
   const status = state === "online" ? (playersText ? `Online · ${playersText}` : "Online") : meta;
   part(head, "field", "status-text").textContent = status;
-  part(head, "action", "settings").addEventListener("click", openServerSettings);
+  const settingsBtn = part(head, "action", "settings");
+  const canEditServer = !server.featured || (entry?.probe?.mode === "accounts" && entry?.probe?.user);
+  settingsBtn.hidden = !canEditServer;
+  settingsBtn.addEventListener("click", openServerSettings);
   const body = clone("server-body");
   slot = part(body, "field", "account");
+
+  // About / Featured server info, links, and live federation sync badges.
+  const aboutPanel = part(body, "field", "about-panel");
+  const descriptionEl = part(body, "field", "description");
+  const syncBadgesEl = part(body, "field", "sync-badges");
+  const outdatedEl = part(body, "field", "outdated-warning");
+  const linksEl = part(body, "field", "server-links");
+  const discordUrl = server.discordUrl || entry?.probe?.discordUrl || null;
+  const websiteUrl = server.websiteUrl || entry?.probe?.githubUrl || null;
+  const fed = entry?.probe?.federation || null;
+  let showAbout = false;
+  if (server.description) {
+    descriptionEl.textContent = server.description;
+    descriptionEl.hidden = false;
+    showAbout = true;
+  }
+  if (fed && (fed.role === "central" || fed.role === "node")) {
+    const chips = [];
+    if (fed.role === "central") {
+      chips.push(makeChip("Official Hub", "active"));
+      chips.push(makeChip("Central Discord Auth", "core"));
+      if (fed.antiCheat) chips.push(makeChip("Central Anti-Cheat", "core"));
+    } else {
+      chips.push(makeChip("Central Discord Auth", "core"));
+      if (fed.antiCheat) chips.push(makeChip("Central Anti-Cheat", "core"));
+      if (fed.centralBans) chips.push(makeChip("Central Bans", "core"));
+      chips.push(makeChip(fed.sync?.progression ? "Official Progression" : "Local Progression", fed.sync?.progression ? "active" : ""));
+      chips.push(makeChip(fed.sync?.playlists ? "Official Playlists" : "Custom Playlists", fed.sync?.playlists ? "active" : ""));
+      chips.push(makeChip(fed.sync?.friends ? "Synced Friends" : "Local Friends", fed.sync?.friends ? "active" : ""));
+    }
+    syncBadgesEl.replaceChildren(...chips);
+    syncBadgesEl.hidden = false;
+    showAbout = true;
+    if (fed.outdated) {
+      outdatedEl.hidden = false;
+    }
+  }
+  const linkButtons = [];
+  if (discordUrl) linkButtons.push(makeLinkButton("Join Discord", discordUrl, "discord-link"));
+  if (websiteUrl) linkButtons.push(makeLinkButton(server.websiteUrl ? "Website" : "GitHub", websiteUrl));
+  if (linkButtons.length) {
+    linksEl.replaceChildren(...linkButtons);
+    linksEl.hidden = false;
+    showAbout = true;
+  }
+  aboutPanel.hidden = !showAbout;
+
   const details = part(body, "field", "details");
   detail(details, "Status", state === "online" ? "Online" : meta);
   if (playersText) detail(details, "Players", playersText).id = "player-count";
   detail(details, "Address", server.address.replace(/^https:\/\//, ""));
+  if (server.region) detail(details, "Region", server.region);
   if (entry?.probe) {
     detail(details, "Access", MODES[entry.probe.mode]);
     if (entry.probe.mode === "accounts") detail(details, "Registration", entry.probe.registration ? "Open" : "Closed");
     const h = entry.probe.hosting;
     if (h) detail(details, "Hosting", h.dedicated && h.p2p ? "Dedicated & P2P" : h.p2p ? "Peer-to-peer" : "Dedicated");
+    if (fed?.role === "node") {
+      detail(details, "Progression", fed.sync?.progression ? "Synced with Official" : fed.outdated ? "Paused (update required)" : "Server-specific");
+    }
     detail(details, "Game version", entry.probe.supported ? "Supported" : "Not supported");
   }
   detail(details, "Client", clientRelease()).id = "client-release";
@@ -709,11 +817,12 @@ function showMapData({ state, maps, total, megabytesLeft }) {
 function openServerSettings() {
   const server = selected();
   const probe = probes.get(server.address)?.probe;
+  ui.rename.hidden = Boolean(server.featured);
   ui.rename.elements.name.value = server.name;
   ui.changePassword.reset();
   ui.changePassword.hidden = !(probe?.mode === "accounts" && probe.user);
   ui.remove.textContent = "Remove server";
-  ui.remove.disabled = overview.servers.length < 2;
+  ui.remove.disabled = Boolean(server.featured);
   say(ui.serverNotice, "");
   show(ui.serverDialog);
 }
@@ -952,6 +1061,16 @@ listen("games", ({ payload }) => {
 });
 
 listen("maps", ({ payload }) => showMapData(payload));
+
+listen("featured", ({ payload }) => {
+  const previous = new Set(overview?.servers?.map(({ address }) => address) ?? []);
+  overview = payload;
+  renderList();
+  renderView();
+  for (const { address } of overview.servers) {
+    if (!previous.has(address)) void probeServer(address);
+  }
+});
 
 setInterval(async () => {
   if (!overview || starting || queued || running > 0 || document.hidden) return;

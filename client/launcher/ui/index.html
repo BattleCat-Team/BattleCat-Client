@@ -22,8 +22,16 @@
         <span>Community launcher</span>
       </div>
     </div>
-    <h3>Servers</h3>
-    <ul id="servers" class="servers" role="listbox" aria-label="Servers"></ul>
+    <div class="server-groups">
+      <div class="server-group" id="featured-group">
+        <h3>Featured</h3>
+        <ul id="featured-servers" class="servers featured-list" role="listbox" aria-label="Featured servers"></ul>
+      </div>
+      <div class="server-group" id="custom-group" hidden>
+        <h3>Custom servers</h3>
+        <ul id="servers" class="servers" role="listbox" aria-label="Custom servers"></ul>
+      </div>
+    </div>
     <div class="sidebar-actions">
       <button id="add" type="button">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>
@@ -183,7 +191,11 @@
   <template id="server-head">
     <header class="hero">
       <div class="hero-text">
-        <span class="status" data-field="status"><span class="dot"></span><span data-field="status-text"></span></span>
+        <div class="hero-badges">
+          <span class="status" data-field="status"><span class="dot"></span><span data-field="status-text"></span></span>
+          <span class="badge" data-field="featured-badge" hidden></span>
+          <span class="badge region" data-field="region-badge" hidden></span>
+        </div>
         <h1 data-field="name"></h1>
         <p class="muted"><span class="label">Server address</span><span class="value" data-field="address"></span></p>
       </div>
@@ -196,6 +208,13 @@
   <template id="server-body">
     <div class="panels">
       <div class="panel-column">
+        <section class="panel about-panel" data-field="about-panel" hidden>
+          <h3>About this server</h3>
+          <p class="server-description" data-field="description" hidden></p>
+          <div class="sync-badges" data-field="sync-badges" hidden></div>
+          <p class="p2p-warning" data-field="outdated-warning" hidden>This server is awaiting an update to the latest BattleCat version. Official progression sync is paused until it updates.</p>
+          <div class="server-links" data-field="server-links" hidden></div>
+        </section>
         <section class="panel">
           <h3>Account</h3>
           <div data-field="account"></div>

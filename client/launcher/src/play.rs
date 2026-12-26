@@ -2,6 +2,7 @@ use anyhow::{Context, bail, ensure};
 use zeroize::Zeroize;
 
 use crate::backend::{Backend, Info, Mode, PeerService, User, UsernameChanges};
+use crate::featured::{self, FeaturedServer};
 use crate::game::Installation;
 use crate::host::Host;
 use crate::launch::{self, Game};
@@ -73,10 +74,10 @@ impl Drop for Start {
     }
 }
 
-pub async fn prepare(settings: &Settings, player: &str) -> anyhow::Result<(Start, Option<Identity>)> {
+pub async fn prepare(settings: &Settings, featured: &[FeaturedServer], player: &str) -> anyhow::Result<(Start, Option<Identity>)> {
     let installation = Installation::find()?;
-    let server = settings.server();
-    let backend = Backend::new(server)?;
+    let server = settings.selected_server(featured);
+    let backend = Backend::new(&server)?;
     let info = backend.info().await?;
     let identity = server.identity.clone().or(backend.identity());
     let build = installation.build().or_else(|| info.allowed_builds.first().cloned());
@@ -91,7 +92,7 @@ pub async fn prepare(settings: &Settings, player: &str) -> anyhow::Result<(Start
     let mode = info.authentication.mode;
     let player = if mode == Mode::Open { player } else { "" };
     let profile = sessions::key(&server.address, &info.server_id, mode, player);
-    let (token, user) = match stored_user(&backend, server, &info, player).await? {
+    let (token, user) = match stored_user(&backend, &server, &info, player).await? {
         Some(session) => session,
         None if mode == Mode::Accounts => bail!("Please sign in."),
         None if mode == Mode::Discord => bail!("Please sign in with Discord."),
@@ -158,9 +159,10 @@ pub async fn prepare(settings: &Settings, player: &str) -> anyhow::Result<(Start
 
 pub fn headless(player: Option<String>) -> anyhow::Result<()> {
     let mut settings = settings::load();
+    let featured = featured::load_cached();
     let player = player.unwrap_or_else(|| settings.player_name.clone());
-    let (start, identity) = tauri::async_runtime::block_on(prepare(&settings, &player))?;
-    let address = settings.server().address.clone();
+    let (start, identity) = tauri::async_runtime::block_on(prepare(&settings, &featured, &player))?;
+    let address = settings.selected_server(&featured).address;
     if settings.remember(&address, identity) {
         settings::save(&settings)?;
     }

@@ -45,6 +45,7 @@ pub struct Server {
 }
 
 impl Server {
+    #[cfg(test)]
     pub fn local() -> Self {
         Self { name: "Local server".into(), address: "https://127.0.0.1".into(), identity: None, prefer_p2p: false }
     }

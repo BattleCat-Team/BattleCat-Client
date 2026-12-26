@@ -38,6 +38,37 @@ pub struct Capacity {
     pub queue_length: u32,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FederationSync {
+    #[serde(default)]
+    pub progression: bool,
+    #[serde(default)]
+    pub playlists: bool,
+    #[serde(default)]
+    pub friends: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FederationInfo {
+    pub role: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub central_url: Option<String>,
+    #[serde(default)]
+    pub connected: bool,
+    #[serde(default)]
+    pub outdated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub central_version: Option<String>,
+    #[serde(default)]
+    pub sync: FederationSync,
+    #[serde(default)]
+    pub anti_cheat: bool,
+    #[serde(default)]
+    pub central_bans: bool,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Info {
@@ -48,6 +79,8 @@ pub struct Info {
     pub services: Services,
     #[serde(default)]
     pub hosting: Option<Hosting>,
+    #[serde(default)]
+    pub federation: Option<FederationInfo>,
     #[serde(default)]
     pub capacity: Option<Capacity>,
     #[serde(default)]
@@ -157,6 +190,12 @@ struct Ticket {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HandoffReply {
+    handoff_code: String,
+}
+
+#[derive(Deserialize)]
 struct Failure {
     error: Option<String>,
     message: Option<String>,
@@ -200,6 +239,9 @@ impl Backend {
         if info.version.as_ref().is_some_and(|v| v.is_empty() || v.len() > 32) {
             info.version = None;
         }
+        if let Some(fed) = &mut info.federation {
+            fed.central_url = fed.central_url.take().and_then(|url| crate::servers::origin(&url).ok());
+        }
         Ok(info)
     }
 
@@ -222,6 +264,16 @@ impl Backend {
 
     pub async fn discord_exchange(&self, code: &str, state: &str) -> anyhow::Result<Session> {
         checked(self.call(Method::POST, "/revival/v1/auth/discord/exchange", Some(json!({ "code": code, "state": state })), None).await?)
+    }
+
+    pub async fn federation_handoff(&self, token: &str) -> anyhow::Result<String> {
+        let reply: HandoffReply = self.call(Method::POST, "/revival/v1/auth/federation-handoff", Some(json!({})), Some(token)).await?;
+        ensure!(!reply.handoff_code.is_empty() && reply.handoff_code.len() <= 256, "The main server sent an invalid sign-in handoff.");
+        Ok(reply.handoff_code)
+    }
+
+    pub async fn discord_sso(&self, handoff_code: &str) -> anyhow::Result<Session> {
+        checked(self.call(Method::POST, "/revival/v1/auth/discord/sso", Some(json!({ "handoffCode": handoff_code })), None).await?)
     }
 
     pub async fn session(&self, token: &str) -> anyhow::Result<Option<(User, Option<UsernameChanges>)>> {

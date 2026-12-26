@@ -3,6 +3,7 @@
 mod app;
 mod backend;
 mod discord;
+mod featured;
 mod fonts;
 mod game;
 mod host;

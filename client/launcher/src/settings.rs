@@ -1,17 +1,33 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 
-use anyhow::Context;
+use anyhow::{Context, ensure};
 use serde::{Deserialize, Serialize};
 
+use crate::featured::{FeaturedServer, OFFICIAL_ADDRESS};
 use crate::servers::Server;
 use crate::trust::Identity;
 
 pub const DEFAULT_PLAYER_NAME: &str = "XDefiantPlayer";
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerPrefs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<Identity>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub prefer_p2p: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
+    #[serde(default)]
     pub servers: Vec<Server>,
     pub selected: String,
     pub player_name: String,
@@ -25,31 +41,93 @@ pub struct Settings {
     pub input_fix: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install_language: Option<String>,
+    /// Per-address identity pins and P2P toggles for featured servers.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub featured_prefs: HashMap<String, ServerPrefs>,
 }
 
 fn yes() -> bool { true }
 
 impl Default for Settings {
     fn default() -> Self {
-        let local = Server::local();
-        Self { selected: local.address.clone(), servers: vec![local], player_name: DEFAULT_PLAYER_NAME.into(), multiple_instances: false,
-            allow_hosting: true, input_fix: true, install_language: None }
+        Self {
+            selected: OFFICIAL_ADDRESS.into(),
+            servers: Vec::new(),
+            player_name: DEFAULT_PLAYER_NAME.into(),
+            multiple_instances: false,
+            allow_hosting: true,
+            input_fix: true,
+            install_language: None,
+            featured_prefs: HashMap::new(),
+        }
     }
 }
 
 impl Settings {
-    pub fn server(&self) -> &Server {
-        self.servers.iter().find(|server| server.address == self.selected).unwrap_or(&self.servers[0])
+    pub fn resolve_server(&self, featured: &[FeaturedServer], address: &str) -> Option<Server> {
+        if let Some(entry) = featured.iter().find(|server| server.address == address) {
+            let prefs = self.featured_prefs.get(address);
+            let fallback_custom = self.servers.iter().find(|server| server.address == address);
+            let identity = prefs.and_then(|p| p.identity.clone())
+                .or_else(|| fallback_custom.and_then(|s| s.identity.clone()));
+            let prefer_p2p = prefs.map(|p| p.prefer_p2p)
+                .unwrap_or_else(|| fallback_custom.is_some_and(|s| s.prefer_p2p));
+            return Some(entry.to_server(identity, prefer_p2p));
+        }
+        self.servers.iter().find(|server| server.address == address).cloned()
+    }
+
+    pub fn selected_server(&self, featured: &[FeaturedServer]) -> Server {
+        self.resolve_server(featured, &self.selected)
+            .or_else(|| featured.first().and_then(|entry| self.resolve_server(featured, &entry.address)))
+            .or_else(|| self.servers.first().cloned())
+            .unwrap_or_else(|| crate::featured::official_default().to_server(None, false))
+    }
+
+    pub fn prefer_p2p_for(&self, address: &str) -> bool {
+        if let Some(prefs) = self.featured_prefs.get(address) {
+            return prefs.prefer_p2p;
+        }
+        self.servers.iter().find(|s| s.address == address).is_some_and(|s| s.prefer_p2p)
     }
 
     pub fn remember(&mut self, address: &str, identity: Option<Identity>) -> bool {
-        match (self.servers.iter_mut().find(|server| server.address == address), identity) {
-            (Some(server), Some(identity)) if server.identity.is_none() => {
+        let Some(identity) = identity else { return false };
+        if let Some(server) = self.servers.iter_mut().find(|server| server.address == address) {
+            if server.identity.is_none() {
                 server.identity = Some(identity);
-                true
+                return true;
             }
-            _ => false,
+            return false;
         }
+        let prefs = self.featured_prefs.entry(address.to_owned()).or_default();
+        if prefs.identity.is_none() {
+            prefs.identity = Some(identity);
+            return true;
+        }
+        false
+    }
+
+    pub fn clear_identity(&mut self, featured: &[FeaturedServer], address: &str) -> anyhow::Result<()> {
+        let known = featured.iter().any(|s| s.address == address) || self.servers.iter().any(|s| s.address == address);
+        ensure!(known, "This server is not in the list.");
+        if let Some(server) = self.servers.iter_mut().find(|s| s.address == address) {
+            server.identity = None;
+        }
+        if let Some(prefs) = self.featured_prefs.get_mut(address) {
+            prefs.identity = None;
+        }
+        Ok(())
+    }
+
+    pub fn set_prefer_p2p(&mut self, featured: &[FeaturedServer], address: &str, enabled: bool) -> anyhow::Result<()> {
+        if let Some(server) = self.servers.iter_mut().find(|s| s.address == address) {
+            server.prefer_p2p = enabled;
+            return Ok(());
+        }
+        ensure!(featured.iter().any(|s| s.address == address), "This server is not in the list.");
+        self.featured_prefs.entry(address.to_owned()).or_default().prefer_p2p = enabled;
+        Ok(())
     }
 }
 
@@ -74,7 +152,7 @@ pub fn load() -> Settings {
     let path = path();
     let Ok(text) = fs::read_to_string(&path) else { return Settings::default() };
     match serde_json::from_str::<Settings>(&text) {
-        Ok(settings) if !settings.servers.is_empty() => settings,
+        Ok(settings) => settings,
         _ => {
             let _ = fs::rename(&path, path.with_extension("broken.json"));
             crate::log::write("Settings were unreadable and have been reset");
