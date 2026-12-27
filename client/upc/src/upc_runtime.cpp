@@ -743,7 +743,6 @@ UPC_API int UPC_UserFree(void*, UPC_User* inUser) {
 
 UPC_API int UPC_UserGet(void* context, char* inOptUserIdUtf8, UPC_User** outUser, void* inCallback, void* inCallbackData) {
     return upc::boundary(__FUNCTION__, [&]() -> int {
-        upc::social::wait_for_attach();
         trace_social("UPC_UserGet");
         auto ctx = upc::acquire(context); if (!ctx || !outUser) return -2;
         *outUser = nullptr;
