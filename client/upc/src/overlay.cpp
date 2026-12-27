@@ -841,16 +841,6 @@ float4 compose(Vertex v) : SV_Target {
         }
     }
 
-    // Experiment: holds the first caller until the window is attached, for 3 seconds at most.
-    void wait_for_attach() {
-        static std::atomic<bool> waited{ false };
-        if (waited.exchange(true)) return;
-        const auto start = Clock::now();
-        while (!attached && Clock::now() - start < std::chrono::seconds(3)) Sleep(10);
-        const auto spent = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
-        log(Level::Info, "Social", fmt("%s after waiting %lld ms",
-            attached ? "Window attached" : "Gave up on the window", static_cast<long long>(spent)));
-    }
 
     void enable_hotkey(std::shared_ptr<Session> session) {
         if (!session) return;
