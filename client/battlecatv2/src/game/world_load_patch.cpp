@@ -37,6 +37,20 @@ constexpr size_t kStreamerLoadedOffset = 0xa1c;
 constexpr size_t kWorldMapOffset = 0x10;
 constexpr uint32_t kFrontendMapRva = 0x73b1718;
 
+// Season 3 (main_1963): FrontendStreamingManager::Stop, called when BC_WaitForModeStage ends.
+// Start only sets bit 0x01; Manager::Update turns it into a level_frontend load request (ctx+0x968 = 2)
+// once the game data is ready. Stop leaves both in place, so when the stage ends before the load began,
+// level_frontend still loads and uses up the load request meant for the server world. That world then
+// stays pending forever and the menu load hangs.
+constexpr uint32_t kFrontendStopRva = 0x1513b00;
+constexpr Signature kFrontendStopSig{
+    0x0f, 0xb6, 0x41, 0x30, 0x0c, 0x40, 0x88, 0x41, 0x30, 0x0f, 0xb6, 0x41
+};
+constexpr uint8_t kStreamingStartMask = 0x01;
+constexpr size_t kManagerContextOffset = 0x20;
+constexpr size_t kPendingRequestOffset = 0x968;
+constexpr int32_t kPendingFrontend = 2;
+
 // Season 3 (main_1963): Streamer::SetLoading(Streamer* this, bool enable).
 // When the server sends finish_spawn_loading (event 300) after the client already ended loading
 // mode on its own (e.g. a late join at low ping), IsStreamingFinished writes 0.9f into +0x9f4
@@ -51,9 +65,11 @@ constexpr size_t kStreamerProgressOffset = 0x9f4;
 constexpr size_t kStreamerProgressMirrorOffset = 0x9f8;
 
 using WorldLoadUpdateFn = void(__fastcall*)(uintptr_t ctx);
+using FrontendStopFn = void(__fastcall*)(uintptr_t manager);
 using SetLoadingFn = void(__fastcall*)(uintptr_t streamer, uint8_t enable);
 
 WorldLoadUpdateFn g_origWorldLoadUpdate = nullptr;
+FrontendStopFn g_origFrontendStop = nullptr;
 SetLoadingFn g_origSetLoading = nullptr;
 uintptr_t g_imageBase = 0;
 uint64_t g_deferStartTick = 0;
@@ -126,6 +142,21 @@ void __fastcall HookWorldLoadUpdate(uintptr_t ctx) {
     g_origWorldLoadUpdate(ctx);
 }
 
+void __fastcall HookFrontendStop(uintptr_t manager) {
+    auto* const flags = reinterpret_cast<uint8_t*>(manager + kManagerFlagsOffset);
+    const uintptr_t ctx = *reinterpret_cast<const uintptr_t*>(manager + kManagerContextOffset);
+    auto* const pendingRequest = reinterpret_cast<int32_t*>(ctx + kPendingRequestOffset);
+    if ((*flags & kStreamingStartMask) != 0 || *pendingRequest == kPendingFrontend) {
+        *flags &= static_cast<uint8_t>(~kStreamingStartMask);
+        if (*pendingRequest == kPendingFrontend) {
+            *pendingRequest = 0;
+        }
+        Log::Message(Log::Level::Info, "WorldLoad", "%s",
+                     BC_XOR("Cancelled a level_frontend load that had not begun").c_str());
+    }
+    g_origFrontendStop(manager);
+}
+
 void ResetStaleLoadingProgress(uintptr_t streamer) {
     __try {
         if (streamer == 0 || *reinterpret_cast<const uint8_t*>(streamer + kStreamerIsLoadingOffset) != 0) {
@@ -170,6 +201,21 @@ void InstallWorldLoadPatch() {
         } else {
             Log::Message(Log::Level::Warn, "WorldLoad", "%s",
                          BC_XOR("Could not turn on frontend streaming guard (hook failed)").c_str());
+        }
+    }
+
+    Signature frontendStopActual{};
+    if (memory.Read(kFrontendStopRva, frontendStopActual.data(), frontendStopActual.size()) &&
+        frontendStopActual == kFrontendStopSig) {
+        if (Hooking::InstallProtected(
+                reinterpret_cast<FrontendStopFn>(Crc::g_imageBase + kFrontendStopRva),
+                &HookFrontendStop,
+                &g_origFrontendStop)) {
+            Log::Message(Log::Level::Info, "WorldLoad", "%s",
+                         BC_XOR("Menu load fix is active").c_str());
+        } else {
+            Log::Message(Log::Level::Warn, "WorldLoad", "%s",
+                         BC_XOR("Could not turn on menu load fix (hook failed)").c_str());
         }
     }
 
