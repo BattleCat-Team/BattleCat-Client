@@ -230,6 +230,31 @@ function makeLinkButton(label, url, className = "") {
   return button;
 }
 
+function regionsOf(server, probe) {
+  const extPings = probe?.extensionPings || {};
+  const onlineRegions = (probe?.extensions?.regions || []).filter((r) => r.online);
+  const ping = (region) => extPings[region.id] ?? Infinity;
+  const bestRegion = [...onlineRegions].sort((a, b) => ping(a) - ping(b))[0] ?? null;
+  const activeRegion = onlineRegions.find((r) => r.id === server.preferredRegion) ?? bestRegion;
+  return { extPings, onlineRegions, bestRegion, activeRegion };
+}
+
+function regionText(server, { onlineRegions, activeRegion }) {
+  if (onlineRegions.length < 2) return server.region;
+  return server.preferredRegion ? activeRegion.label : `Auto (${activeRegion.label})`;
+}
+
+function fillRegionMenu(panel, server, probe) {
+  const { extPings, onlineRegions, bestRegion } = regionsOf(server, probe);
+  panel.hidden = onlineRegions.length < 2;
+  if (panel.hidden) return;
+  const select = part(panel, "action", "region");
+  const withPing = (region) => [region.label, formatPing(extPings[region.id])].filter(Boolean).join(" · ");
+  select.replaceChildren(new Option(`Auto (closest — ${withPing(bestRegion)})`, ""),
+    ...onlineRegions.map((region) => new Option(withPing(region), region.id)));
+  select.value = onlineRegions.some((r) => r.id === server.preferredRegion) ? server.preferredRegion : "";
+}
+
 function renderView() {
   const server = selected();
   const entry = probes.get(server.address);
@@ -306,20 +331,7 @@ function renderView() {
   }
   aboutPanel.hidden = !showAbout;
 
-  const ext = entry?.probe?.extensions || null;
-  const extPings = entry?.probe?.extensionPings || {};
-  const onlineRegions = (ext?.regions || []).filter((r) => r.online);
-  let bestRegion = null;
-  if (onlineRegions.length) {
-    bestRegion = [...onlineRegions].sort((a, b) => {
-      const pa = typeof extPings[a.id] === "number" ? extPings[a.id] : Infinity;
-      const pb = typeof extPings[b.id] === "number" ? extPings[b.id] : Infinity;
-      return pa - pb;
-    })[0];
-  }
-  const activeRegion = server.preferredRegion
-    ? onlineRegions.find((r) => r.id === server.preferredRegion) ?? bestRegion
-    : bestRegion;
+  const { extPings, onlineRegions, activeRegion } = regionsOf(server, entry?.probe);
   const effectivePing = activeRegion && typeof extPings[activeRegion.id] === "number"
     ? extPings[activeRegion.id]
     : entry?.probe?.pingMs;
@@ -335,11 +347,8 @@ function renderView() {
     cell.dataset.quality = pingQuality(effectivePing);
   }
   detail(details, "Address", server.address.replace(/^https:\/\//, ""));
-  if (onlineRegions.length > 1 && activeRegion) {
-    detail(details, "Region", server.preferredRegion ? activeRegion.label : `Auto (${activeRegion.label})`);
-  } else if (server.region) {
-    detail(details, "Region", server.region);
-  }
+  const region = regionText(server, { onlineRegions, activeRegion });
+  if (region) detail(details, "Region", region).id = "server-region";
   if (entry?.probe) {
     detail(details, "Access", MODES[entry.probe.mode]);
     if (entry.probe.mode === "accounts") detail(details, "Registration", entry.probe.registration ? "Open" : "Closed");
@@ -354,35 +363,17 @@ function renderView() {
   detail(details, "Launcher", overview.version);
 
   const regionPanel = part(body, "field", "region-panel");
-  if (onlineRegions.length > 1) {
-    regionPanel.hidden = false;
-    const select = part(regionPanel, "action", "region");
-    const autoOpt = document.createElement("option");
-    autoOpt.value = "";
-    const bestPingText = bestRegion ? formatPing(extPings[bestRegion.id]) : null;
-    autoOpt.textContent = bestRegion
-      ? `Auto (closest — ${bestRegion.label}${bestPingText ? ` · ${bestPingText}` : ""})`
-      : "Auto (closest)";
-    select.append(autoOpt);
-    for (const reg of onlineRegions) {
-      const opt = document.createElement("option");
-      opt.value = reg.id;
-      const p = formatPing(extPings[reg.id]);
-      opt.textContent = p ? `${reg.label} · ${p}` : reg.label;
-      select.append(opt);
+  fillRegionMenu(regionPanel, server, entry?.probe);
+  const regionSelect = part(regionPanel, "action", "region");
+  regionSelect.addEventListener("change", async () => {
+    try {
+      overview = await invoke("set_server_region", { address: server.address, region: regionSelect.value || null });
+      say(ui.notice, "");
+      renderView();
+    } catch (failure) {
+      say(ui.notice, failure.message, true);
     }
-    select.value = server.preferredRegion && onlineRegions.some((r) => r.id === server.preferredRegion)
-      ? server.preferredRegion : "";
-    select.addEventListener("change", async () => {
-      try {
-        overview = await invoke("set_server_region", { address: server.address, region: select.value || null });
-        say(ui.notice, "");
-        renderView();
-      } catch (failure) {
-        say(ui.notice, failure.message, true);
-      }
-    });
-  }
+  });
 
   const p2pPanel = part(body, "field", "p2p-panel");
   const p2pToggle = part(body, "field", "p2p-toggle");
@@ -1195,6 +1186,13 @@ setInterval(async () => {
       pingCell.textContent = pingText;
       pingCell.dataset.quality = pingQuality(fresh.pingMs);
     }
+    const server = selected();
+    const regionCell = element("server-region");
+    const region = regionText(server, regionsOf(server, fresh));
+    if (regionCell && region) regionCell.textContent = region;
+    const regionPanel = ui.view.querySelector('[data-field="region-panel"]');
+    // Refilling an open menu would close it.
+    if (regionPanel && !regionPanel.contains(document.activeElement)) fillRegionMenu(regionPanel, server, fresh);
     const statusText = ui.view.querySelector('[data-field="status-text"]');
     if (statusText && fresh.supported) statusText.textContent = playersText ? `Online · ${playersText}` : "Online";
     renderList();
