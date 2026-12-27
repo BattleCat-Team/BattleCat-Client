@@ -9,5 +9,4 @@ battlecat::http::Reply act(Session& session, const std::wstring& operation, cons
 UPC_UserList* friend_list(const winrt::Windows::Data::Json::JsonObject& snapshot);
 void show_overlay(std::shared_ptr<Session> session);
 void enable_hotkey(std::shared_ptr<Session> session);
-void wait_for_attach();
 }
