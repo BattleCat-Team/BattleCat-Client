@@ -1,4 +1,5 @@
 #include "game/world_load_patch.h"
+#include "game/global_chat_patch.h"
 #include <Windows.h>
 #include <array>
 #include <cstdint>
@@ -140,6 +141,7 @@ void __fastcall HookWorldLoadUpdate(uintptr_t ctx) {
                      static_cast<unsigned long long>(elapsed));
     }
     g_origWorldLoadUpdate(ctx);
+    UpdateGlobalChat(ctx);
 }
 
 void __fastcall HookFrontendStop(uintptr_t manager) {
@@ -180,6 +182,10 @@ void __fastcall HookSetLoading(uintptr_t streamer, uint8_t enable) {
 }
 
 }  // namespace
+
+bool IsWorldLoadHookActive() {
+    return g_origWorldLoadUpdate != nullptr;
+}
 
 void InstallWorldLoadPatch() {
     if (Crc::g_imageBase == 0 || Crc::g_repatch == nullptr) {
