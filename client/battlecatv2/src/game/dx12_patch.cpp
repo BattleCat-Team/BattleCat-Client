@@ -2,6 +2,7 @@
 #include <Windows.h>
 #include <intrin.h>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <unordered_map>
 #include "crc/bootstrap.h"
@@ -21,12 +22,14 @@ struct Site {
     Signature bytes;
 };
 
-// Season 3 (main_1963): DX12 buffer init/destroy and Snowdrop RefCounted::Release.
-// Buffers store a raw pointer to their 0xD0 DX12 heap sub-allocator at +112 without
-// taking a reference, allowing the pool to free the sub-allocator (and its ID3D12Heap)
-// while buffers still reference it (CPU UAF at +0x342ba9b / GPU page fault).
+// Season 3 (main_1963): DX12 buffer and texture init/destroy and Snowdrop RefCounted::Release.
+// Both store a raw pointer to their 0xD0 DX12 heap sub-allocator without taking a
+// reference, allowing the pool to free the sub-allocator (and its ID3D12Heap) while
+// they still use it (CPU UAF at +0x342ba9b / GPU page fault in a shader).
 constexpr Site kBufferInit{0x34192a0, {0x48, 0x89, 0x5c, 0x24, 0x20, 0x48, 0x89, 0x54, 0x24, 0x10, 0x55, 0x56}};
 constexpr Site kBufferDestroy{0x342ba60, {0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b}};
+constexpr Site kTextureInit{0x341b840, {0x44, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x55, 0x53}};
+constexpr Site kTextureDestroy{0x342bdf0, {0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b}};
 constexpr Site kRefRelease{0x2e101a0, {0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x8b, 0x41, 0x08, 0x48, 0x8d, 0x51}};
 // Renderer resource base destructor: dereferences the decrypted global renderer singleton
 // (+0x77b6270) at +0x158 without a null check, crashing during atexit teardown after the
@@ -44,17 +47,22 @@ constexpr std::array<Site, 5> kShutdownCacheDtors{{
     {0x44d7910, {0x48, 0x83, 0xec, 0x28, 0x48, 0x8d, 0x05, 0xe5, 0x28, 0xb8, 0x00, 0x48}},
 }};
 
-constexpr size_t kSubAllocatorOffset = 112;
+constexpr size_t kBufferSubAllocatorOffset = 0x70;
+constexpr size_t kTextureSubAllocatorOffset = 0x88;
 constexpr size_t kRefCountOffset = 8;
 
 using BufferInitFn = uint8_t(__fastcall*)(uintptr_t a1, uintptr_t a2, uintptr_t a3, uintptr_t a4, uintptr_t a5);
 using BufferDestroyFn = void(__fastcall*)(uintptr_t a1, uintptr_t a2);
+using TextureInitFn = uint8_t(__fastcall*)(uintptr_t texture, uintptr_t uploads, uint32_t uploadCount);
+using TextureDestroyFn = void(__fastcall*)(uintptr_t texture);
 using RefReleaseFn = int64_t(__fastcall*)(uintptr_t object);
 using ShaderCacheDtorFn = void(__fastcall*)();
 using RenderResourceDtorFn = void(__fastcall*)(uintptr_t self);
 
 BufferInitFn g_origBufferInit = nullptr;
 BufferDestroyFn g_origBufferDestroy = nullptr;
+TextureInitFn g_origTextureInit = nullptr;
+TextureDestroyFn g_origTextureDestroy = nullptr;
 RefReleaseFn g_refRelease = nullptr;
 RenderResourceDtorFn g_origRenderResourceDtor = nullptr;
 uintptr_t g_imageBase = 0;
@@ -95,48 +103,78 @@ void __fastcall HookRenderResourceDtor(uintptr_t self) {
     g_origRenderResourceDtor(self);
 }
 
-// Track only buffers we AddRef'd so buffers created before hooks installed are never over-released.
+// Track only resources we AddRef'd so those created before the hooks are never over-released.
 SRWLOCK g_trackedLock = SRWLOCK_INIT;
 std::unordered_map<uintptr_t, uintptr_t> g_tracked;
+std::atomic<bool> g_earlyFreeLogged = false;
+
+volatile LONG* RefCount(uintptr_t suballoc) {
+    return reinterpret_cast<volatile LONG*>(suballoc + kRefCountOffset);
+}
+
+void HoldSubAllocator(uintptr_t resource, size_t offset) {
+    const uintptr_t suballoc = *reinterpret_cast<const uintptr_t*>(resource + offset);
+    if (suballoc == 0) {
+        return;
+    }
+    uintptr_t previous = 0;
+    AcquireSRWLockExclusive(&g_trackedLock);
+    auto [it, inserted] = g_tracked.emplace(resource, suballoc);
+    if (inserted) {
+        InterlockedIncrement(RefCount(suballoc));
+    } else if (it->second != suballoc) {
+        previous = it->second;
+        it->second = suballoc;
+        InterlockedIncrement(RefCount(suballoc));
+    }
+    ReleaseSRWLockExclusive(&g_trackedLock);
+    if (previous != 0) {
+        g_refRelease(previous);
+    }
+}
+
+// The caller releases the returned sub-allocator after the game has destroyed the resource.
+uintptr_t TakeSubAllocator(uintptr_t resource, const char* kind) {
+    uintptr_t suballoc = 0;
+    AcquireSRWLockExclusive(&g_trackedLock);
+    const auto it = g_tracked.find(resource);
+    if (it != g_tracked.end()) {
+        suballoc = it->second;
+        g_tracked.erase(it);
+    }
+    ReleaseSRWLockExclusive(&g_trackedLock);
+    // Only our reference is left: without it the memory would already be gone.
+    if (suballoc != 0 && *RefCount(suballoc) == 1 && !g_earlyFreeLogged.exchange(true)) {
+        Log::Message(Log::Level::Info, "Graphics", "%s (%s)", BC_XOR("The DX12 allocator lifetime fix prevented a crash").c_str(), kind);
+    }
+    return suballoc;
+}
 
 uint8_t __fastcall HookBufferInit(uintptr_t a1, uintptr_t a2, uintptr_t a3, uintptr_t a4, uintptr_t a5) {
     const uint8_t result = g_origBufferInit(a1, a2, a3, a4, a5);
-    if (a1 != 0) {
-        const uintptr_t suballoc = *reinterpret_cast<const uintptr_t*>(a1 + kSubAllocatorOffset);
-        if (suballoc != 0) {
-            uintptr_t previous = 0;
-            AcquireSRWLockExclusive(&g_trackedLock);
-            auto [it, inserted] = g_tracked.emplace(a1, suballoc);
-            if (inserted) {
-                InterlockedIncrement(reinterpret_cast<volatile LONG*>(suballoc + kRefCountOffset));
-            } else if (it->second != suballoc) {
-                previous = it->second;
-                it->second = suballoc;
-                InterlockedIncrement(reinterpret_cast<volatile LONG*>(suballoc + kRefCountOffset));
-            }
-            ReleaseSRWLockExclusive(&g_trackedLock);
-            if (previous != 0) {
-                g_refRelease(previous);
-            }
-        }
-    }
+    HoldSubAllocator(a1, kBufferSubAllocatorOffset);
     return result;
 }
 
 void __fastcall HookBufferDestroy(uintptr_t a1, uintptr_t a2) {
-    uintptr_t tracked = 0;
-    if (a1 != 0) {
-        AcquireSRWLockExclusive(&g_trackedLock);
-        const auto it = g_tracked.find(a1);
-        if (it != g_tracked.end()) {
-            tracked = it->second;
-            g_tracked.erase(it);
-        }
-        ReleaseSRWLockExclusive(&g_trackedLock);
-    }
+    const uintptr_t suballoc = TakeSubAllocator(a1, "buffer");
     g_origBufferDestroy(a1, a2);
-    if (tracked != 0) {
-        g_refRelease(tracked);
+    if (suballoc != 0) {
+        g_refRelease(suballoc);
+    }
+}
+
+uint8_t __fastcall HookTextureInit(uintptr_t texture, uintptr_t uploads, uint32_t uploadCount) {
+    const uint8_t result = g_origTextureInit(texture, uploads, uploadCount);
+    HoldSubAllocator(texture, kTextureSubAllocatorOffset);
+    return result;
+}
+
+void __fastcall HookTextureDestroy(uintptr_t texture) {
+    const uintptr_t suballoc = TakeSubAllocator(texture, "texture");
+    g_origTextureDestroy(texture);
+    if (suballoc != 0) {
+        g_refRelease(suballoc);
     }
 }
 
@@ -152,13 +190,14 @@ void InstallDx12Patch() {
         return;
     }
     Crc::SafeMemoryAccess memory(Crc::g_imageBase);
-    if (!Matches(memory, kBufferInit) || !Matches(memory, kBufferDestroy) || !Matches(memory, kRefRelease)) {
+    if (!Matches(memory, kBufferInit) || !Matches(memory, kBufferDestroy) ||
+        !Matches(memory, kTextureInit) || !Matches(memory, kTextureDestroy) || !Matches(memory, kRefRelease)) {
         Log::Message(Log::Level::Warn, "Graphics", "%s", BC_XOR("DX12 allocator lifetime fix is not available for this game version").c_str());
         return;
     }
 
     g_refRelease = reinterpret_cast<RefReleaseFn>(Crc::g_imageBase + kRefRelease.rva);
-    // Install destroy hook first so every AddRef from HookBufferInit has a matching Release.
+    // Install the destroy hooks first so every AddRef from an init hook has a matching Release.
     const bool okDestroy = Hooking::InstallProtected(
         reinterpret_cast<BufferDestroyFn>(Crc::g_imageBase + kBufferDestroy.rva),
         &HookBufferDestroy,
@@ -167,8 +206,16 @@ void InstallDx12Patch() {
         reinterpret_cast<BufferInitFn>(Crc::g_imageBase + kBufferInit.rva),
         &HookBufferInit,
         &g_origBufferInit);
+    const bool okTextureDestroy = Hooking::InstallProtected(
+        reinterpret_cast<TextureDestroyFn>(Crc::g_imageBase + kTextureDestroy.rva),
+        &HookTextureDestroy,
+        &g_origTextureDestroy);
+    const bool okTextureInit = okTextureDestroy && Hooking::InstallProtected(
+        reinterpret_cast<TextureInitFn>(Crc::g_imageBase + kTextureInit.rva),
+        &HookTextureInit,
+        &g_origTextureInit);
 
-    if (okInit) {
+    if (okInit && okTextureInit) {
         Log::Message(Log::Level::Info, "Graphics", "%s", BC_XOR("DX12 allocator lifetime fix is active").c_str());
     } else {
         Log::Message(Log::Level::Warn, "Graphics", "%s", BC_XOR("Could not turn on DX12 allocator lifetime fix (hook failed)").c_str());
