@@ -2,6 +2,7 @@
 #include "game/global_chat_patch.h"
 #include <Windows.h>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include "crc/bootstrap.h"
@@ -86,6 +87,7 @@ SetLoadingFn g_origSetLoading = nullptr;
 SetStreamHintPointFn g_origSetStreamHintPoint = nullptr;
 uintptr_t g_imageBase = 0;
 uint64_t g_deferStartTick = 0;
+std::atomic<bool> g_worldLoading{false};
 thread_local bool g_suppressDeathSetLoading = false;
 
 int32_t PendingLoadToDefer(uintptr_t ctx) {
@@ -191,6 +193,7 @@ void __fastcall HookSetLoading(uintptr_t streamer, uint8_t enable) {
     if (enable != 0 && g_suppressDeathSetLoading) {
         return;
     }
+    g_worldLoading.store(enable != 0, std::memory_order_relaxed);
     if (enable == 0) {
         ResetStaleLoadingProgress(streamer);
     }
@@ -224,6 +227,10 @@ void* __fastcall HookSetStreamHintPoint(uintptr_t streamer, const int32_t* slot,
 
 bool IsWorldLoadHookActive() {
     return g_origWorldLoadUpdate != nullptr;
+}
+
+bool IsWorldLoading() {
+    return g_worldLoading.load(std::memory_order_relaxed);
 }
 
 void InstallWorldLoadPatch() {
