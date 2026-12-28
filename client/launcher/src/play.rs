@@ -119,7 +119,7 @@ pub async fn prepare(settings: &Settings, featured: &[FeaturedServer], player: &
         ensure!(info.allowed_builds.contains(&detected), "This server does not support your game version.");
     }
     let hosting = info.effective_hosting();
-    let use_p2p = info.services.peer.is_some() && hosting.p2p && (!hosting.dedicated || server.prefer_p2p);
+    let use_p2p = info.services.peer.is_some() && hosting.p2p && (!hosting.dedicated || settings.p2p_mode);
     if use_p2p {
         ensure!(build.is_some(), "Your game version is unknown.");
     }
@@ -188,7 +188,7 @@ pub async fn prepare(settings: &Settings, featured: &[FeaturedServer], player: &
         service: if use_p2p { info.services.peer } else { None },
         build,
         token,
-        allow_hosting: settings.allow_hosting,
+        allow_hosting: settings.p2p_mode || !hosting.dedicated,
         variables,
         username: user.username,
         server: server.name.clone(),

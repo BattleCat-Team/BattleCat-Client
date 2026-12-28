@@ -211,25 +211,6 @@ function formatPlayers(capacity) {
   return active === 1 ? "1 online" : `${active} online`;
 }
 
-function makeChip(text, kind = "") {
-  const chip = document.createElement("span");
-  chip.className = kind ? `sync-chip ${kind}` : "sync-chip";
-  chip.textContent = text;
-  return chip;
-}
-
-function makeLinkButton(label, url, className = "") {
-  const button = document.createElement("button");
-  button.type = "button";
-  if (className) button.className = className;
-  button.textContent = label;
-  button.addEventListener("click", async () => {
-    try { await invoke("open_external_url", { url }); }
-    catch (failure) { say(ui.notice, failure.message, true); }
-  });
-  return button;
-}
-
 function regionsOf(server, probe) {
   const extPings = probe?.extensionPings || {};
   const onlineRegions = (probe?.extensions?.regions || []).filter((r) => r.online);
@@ -250,7 +231,7 @@ function fillRegionMenu(panel, server, probe) {
   if (panel.hidden) return;
   const select = part(panel, "action", "region");
   const withPing = (region) => [region.label, formatPing(extPings[region.id])].filter(Boolean).join(" · ");
-  select.replaceChildren(new Option(`Auto (closest — ${withPing(bestRegion)})`, ""),
+  select.replaceChildren(new Option(`Auto (closest - ${withPing(bestRegion)})`, ""),
     ...onlineRegions.map((region) => new Option(withPing(region), region.id)));
   select.value = onlineRegions.some((r) => r.id === server.preferredRegion) ? server.preferredRegion : "";
 }
@@ -285,52 +266,6 @@ function renderView() {
   const body = clone("server-body");
   slot = part(body, "field", "account");
 
-  // About / Featured server info, links, and live federation sync badges.
-  const aboutPanel = part(body, "field", "about-panel");
-  const descriptionEl = part(body, "field", "description");
-  const syncBadgesEl = part(body, "field", "sync-badges");
-  const outdatedEl = part(body, "field", "outdated-warning");
-  const linksEl = part(body, "field", "server-links");
-  const discordUrl = server.discordUrl || entry?.probe?.discordUrl || null;
-  const websiteUrl = server.websiteUrl || entry?.probe?.githubUrl || null;
-  const fed = entry?.probe?.federation || null;
-  let showAbout = false;
-  if (server.description) {
-    descriptionEl.textContent = server.description;
-    descriptionEl.hidden = false;
-    showAbout = true;
-  }
-  if (fed && (fed.role === "central" || fed.role === "node")) {
-    const chips = [];
-    if (fed.role === "central") {
-      chips.push(makeChip("Official Hub", "active"));
-      chips.push(makeChip("Central Discord Auth", "core"));
-      if (fed.antiCheat) chips.push(makeChip("Central Anti-Cheat", "core"));
-    } else {
-      chips.push(makeChip("Central Discord Auth", "core"));
-      if (fed.antiCheat) chips.push(makeChip("Central Anti-Cheat", "core"));
-      if (fed.centralBans) chips.push(makeChip("Central Bans", "core"));
-      chips.push(makeChip(fed.sync?.progression ? "Official Progression" : "Local Progression", fed.sync?.progression ? "active" : ""));
-      chips.push(makeChip(fed.sync?.playlists ? "Official Playlists" : "Custom Playlists", fed.sync?.playlists ? "active" : ""));
-      chips.push(makeChip(fed.sync?.friends ? "Synced Friends" : "Local Friends", fed.sync?.friends ? "active" : ""));
-    }
-    syncBadgesEl.replaceChildren(...chips);
-    syncBadgesEl.hidden = false;
-    showAbout = true;
-    if (fed.outdated) {
-      outdatedEl.hidden = false;
-    }
-  }
-  const linkButtons = [];
-  if (discordUrl) linkButtons.push(makeLinkButton("Join Discord", discordUrl, "discord-link"));
-  if (websiteUrl) linkButtons.push(makeLinkButton(server.websiteUrl ? "Website" : "GitHub", websiteUrl));
-  if (linkButtons.length) {
-    linksEl.replaceChildren(...linkButtons);
-    linksEl.hidden = false;
-    showAbout = true;
-  }
-  aboutPanel.hidden = !showAbout;
-
   const { extPings, onlineRegions, activeRegion } = regionsOf(server, entry?.probe);
   const effectivePing = activeRegion && typeof extPings[activeRegion.id] === "number"
     ? extPings[activeRegion.id]
@@ -354,6 +289,7 @@ function renderView() {
     if (entry.probe.mode === "accounts") detail(details, "Registration", entry.probe.registration ? "Open" : "Closed");
     const h = entry.probe.hosting;
     if (h) detail(details, "Hosting", h.dedicated && h.p2p ? "Dedicated & P2P" : h.p2p ? "Peer-to-peer" : "Dedicated");
+    const fed = entry.probe.federation;
     if (fed?.role === "node") {
       detail(details, "Progression", fed.sync?.progression ? "Synced with Official" : fed.outdated ? "Paused (update required)" : "Server-specific");
     }
@@ -375,33 +311,6 @@ function renderView() {
     }
   });
 
-  const p2pPanel = part(body, "field", "p2p-panel");
-  const p2pToggle = part(body, "field", "p2p-toggle");
-  const p2pWarning = part(body, "field", "p2p-warning");
-  const hasP2p = Boolean(entry?.probe?.hosting?.p2p);
-  const isHybrid = Boolean(entry?.probe?.hosting?.dedicated && entry?.probe?.hosting?.p2p);
-  p2pPanel.hidden = !hasP2p;
-  p2pToggle.hidden = !isHybrid;
-  if (hasP2p) {
-    p2pWarning.textContent = isHybrid
-      ? "Privacy notice: Peer-to-peer connects directly to the match host, exposing your IP address to other players in the match. While off, you play on dedicated servers and never host."
-      : "Privacy notice: This server uses peer-to-peer matches, which expose your IP address to other players in the match. Use a VPN if you want to keep your IP private.";
-  }
-  if (isHybrid) {
-    const input = part(p2pToggle, "action", "p2p");
-    input.checked = Boolean(server.preferP2p);
-    input.addEventListener("change", async () => {
-      try {
-        overview = await invoke("set_server_p2p", { address: server.address, enabled: input.checked });
-        if (input.checked && queued) await leaveQueue();
-        say(ui.notice, "");
-      } catch (failure) {
-        input.checked = Boolean(selected().preferP2p);
-        say(ui.notice, failure.message, true);
-      }
-      updatePlay();
-    });
-  }
   ui.view.replaceChildren(head, body);
   ui.view.classList.toggle("enter", shown !== server.address);
   shown = server.address;
@@ -509,8 +418,8 @@ function checkUsername() {
   const valid = USERNAME.test(value);
   const changed = value !== renaming?.user;
   hint.classList.toggle("error", value.length > 0 && !valid);
-  hint.textContent = value.length > 0 && !valid ? "Use 3–24 letters, numbers, dots, hyphens or underscores, starting with a letter or number."
-    : "3–24 letters, numbers, dots, hyphens or underscores.";
+  hint.textContent = value.length > 0 && !valid ? "Use 3-24 letters, numbers, dots, hyphens or underscores, starting with a letter or number."
+    : "3-24 letters, numbers, dots, hyphens or underscores.";
   element("username-save").disabled = !valid || !changed;
 }
 
@@ -862,7 +771,7 @@ ui.confirm.addEventListener("submit", async (event) => {
 
 element("settings").addEventListener("click", () => {
   ui.multiple.checked = overview.multipleInstances;
-  ui.hosting.checked = overview.allowHosting;
+  ui.hosting.checked = overview.p2pMode;
   ui.inputFix.checked = overview.inputFix;
   element("version").textContent = overview.version;
   say(ui.settingsNotice, "");
@@ -881,11 +790,13 @@ ui.multiple.addEventListener("change", async () => {
 
 ui.hosting.addEventListener("change", async () => {
   try {
-    overview = await invoke("set_allow_hosting", { enabled: ui.hosting.checked });
+    overview = await invoke("set_p2p_mode", { enabled: ui.hosting.checked });
+    if (ui.hosting.checked && queued) await leaveQueue();
   } catch (failure) {
-    ui.hosting.checked = overview.allowHosting;
+    ui.hosting.checked = overview.p2pMode;
     say(ui.settingsNotice, failure.message, true);
   }
+  updatePlay();
 });
 
 ui.inputFix.addEventListener("change", async () => {
@@ -984,9 +895,9 @@ function showQueueStatus(status) {
   queued = status;
   updatePlay();
   if (status.maxPlayers === 0) {
-    say(ui.notice, `Server is in maintenance mode — Position #${status.position} in queue. The game will start automatically when maintenance ends.`);
+    say(ui.notice, `Server is in maintenance mode - Position #${status.position} in queue. The game will start automatically when maintenance ends.`);
   } else {
-    say(ui.notice, `Server full (${status.active} / ${status.maxPlayers}) — Position #${status.position} in queue (of ${status.queueLength}). The game will start automatically when a spot opens.`);
+    say(ui.notice, `Server full (${status.active} / ${status.maxPlayers}) - Position #${status.position} in queue (of ${status.queueLength}). The game will start automatically when a spot opens.`);
   }
 }
 
@@ -1063,7 +974,7 @@ ui.playP2p.addEventListener("click", async () => {
   updatePlay();
   await leaveQueue(true);
   try {
-    overview = await invoke("set_server_p2p", { address: server.address, enabled: true });
+    overview = await invoke("set_p2p_mode", { enabled: true });
     renderView();
     say(ui.notice, "Switching to peer-to-peer mode…");
     await invoke("play");

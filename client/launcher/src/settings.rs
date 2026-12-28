@@ -35,9 +35,9 @@ pub struct Settings {
     pub player_name: String,
     #[serde(default)]
     pub multiple_instances: bool,
-    /// Matches for other players may run on this PC when connected to a peer-to-peer server.
-    #[serde(default = "yes")]
-    pub allow_hosting: bool,
+    /// Use peer-to-peer mode (skip dedicated queue and automatically host matches).
+    #[serde(default)]
+    pub p2p_mode: bool,
     /// Low-latency mouse and frame pacing fixes in BattleCat.dll.
     #[serde(default = "yes")]
     pub input_fix: bool,
@@ -57,7 +57,7 @@ impl Default for Settings {
             servers: Vec::new(),
             player_name: DEFAULT_PLAYER_NAME.into(),
             multiple_instances: false,
-            allow_hosting: true,
+            p2p_mode: false,
             input_fix: true,
             install_language: None,
             featured_prefs: HashMap::new(),

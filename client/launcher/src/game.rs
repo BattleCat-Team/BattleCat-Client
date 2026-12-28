@@ -13,7 +13,19 @@ impl Installation {
         let directory = resolve_game_directory();
         let installation = Self { executable: directory.join("XDefiant.exe"), core: directory.join("inject").join("BattleCat.dll"), directory };
         ensure!(installation.executable.is_file(), "Put the launcher into your XDefiant folder (or set BATTLECAT_GAME_DIR), next to XDefiant.exe.");
-        ensure!(installation.core.is_file(), "BattleCat files are missing. Copy everything from output/client into the game folder again.");
+        ensure!(
+            installation.core.is_file(),
+            "Missing inject/BattleCat.dll. Your antivirus may have quarantined it - add the game folder to your exclusions and restart the launcher."
+        );
+        if let Err(err) = std::fs::File::open(&installation.core) {
+            anyhow::bail!("Cannot read inject/BattleCat.dll ({err}). Your antivirus is likely blocking it - add the game folder to your exclusions.");
+        }
+        for required in ["upc_r2_loader64.dll", "uplay_r264.dll"] {
+            ensure!(
+                installation.directory.join(required).is_file(),
+                "Missing {required}. Your antivirus may have quarantined it, or the BattleCat client files are incomplete."
+            );
+        }
         Ok(installation)
     }
 

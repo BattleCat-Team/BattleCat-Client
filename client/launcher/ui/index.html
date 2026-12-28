@@ -150,7 +150,7 @@
       <label>New username
         <input name="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,23}" autocomplete="off" spellcheck="false">
       </label>
-      <p class="hint" id="username-hint">3–24 letters, numbers, dots, hyphens or underscores.</p>
+      <p class="hint" id="username-hint">3-24 letters, numbers, dots, hyphens or underscores.</p>
       <p class="caution" id="username-last" hidden>This is your last change. After it, your username stays as it is.</p>
       <div class="actions">
         <button type="button" data-action="cancel">Cancel</button>
@@ -167,7 +167,7 @@
     </form>
     <div class="stack">
       <p>Want your community server listed in Featured? Contact the owners on the BattleCat Discord to get your server verified and added.</p>
-      <p class="muted">Featured servers connect with the main BattleCat network and can sync player data like progression, playlists, and friends lists.</p>
+      <p class="muted">Community-hosted featured servers use their own separate accounts and progression. Shared progression with the main BattleCat network is only available on servers operated under BattleCat's control to protect against exploits.</p>
       <div class="actions">
         <button type="button" id="featured-info-discord" class="discord" hidden>Open BattleCat Discord</button>
         <button type="button" id="featured-info-close">Close</button>
@@ -189,8 +189,8 @@
     </label>
     <label class="switch">
       <span class="switch-text">
-        <span>Allow hosting (peer-to-peer)</span>
-        <span class="muted">Let your PC host matches when playing in peer-to-peer mode (uses upload bandwidth; inactive on dedicated servers).</span>
+        <span>Peer-to-peer mode</span>
+        <span class="muted">Join player-hosted matches, skip the dedicated queue, and automatically host matches (uses upload bandwidth and exposes your IP to other players in the match).</span>
         <span id="map-data" class="muted" role="status"></span>
       </span>
       <input id="hosting" type="checkbox" role="switch">
@@ -226,13 +226,6 @@
   <template id="server-body">
     <div class="panels">
       <div class="panel-column">
-        <section class="panel about-panel" data-field="about-panel" hidden>
-          <h3>About this server</h3>
-          <p class="server-description" data-field="description" hidden></p>
-          <div class="sync-badges" data-field="sync-badges" hidden></div>
-          <p class="p2p-warning" data-field="outdated-warning" hidden>This server is awaiting an update to the latest BattleCat version. Official progression sync is paused until it updates.</p>
-          <div class="server-links" data-field="server-links" hidden></div>
-        </section>
         <section class="panel">
           <h3>Account</h3>
           <div data-field="account"></div>
@@ -245,17 +238,6 @@
             </label>
             <p class="muted region-note">Automatically places you on the lowest-ping official server. Matchmaking prefers your region and spills over if queues are quiet.</p>
           </div>
-        </section>
-        <section class="panel" data-field="p2p-panel" hidden>
-          <h3>Peer-to-peer</h3>
-          <label class="switch" data-field="p2p-toggle" hidden>
-            <span class="switch-text">
-              <span>Use peer-to-peer mode</span>
-              <span class="muted">Join player-hosted matches and skip the dedicated queue.</span>
-            </span>
-            <input type="checkbox" role="switch" data-action="p2p">
-          </label>
-          <p class="p2p-warning" data-field="p2p-warning"></p>
         </section>
       </div>
       <section class="panel">

@@ -164,7 +164,7 @@ struct Overview {
     selected: String,
     player_name: String,
     multiple_instances: bool,
-    allow_hosting: bool,
+    p2p_mode: bool,
     input_fix: bool,
     version: &'static str,
 }
@@ -230,7 +230,7 @@ impl Overview {
             selected,
             player_name: player.unwrap_or(&settings.player_name).to_owned(),
             multiple_instances: settings.multiple_instances,
-            allow_hosting: settings.allow_hosting,
+            p2p_mode: settings.p2p_mode,
             input_fix: settings.input_fix,
             version: env!("CARGO_PKG_VERSION"),
         }
@@ -435,9 +435,9 @@ fn set_multiple_instances(app: State<'_, App>, enabled: bool) -> Reply<Overview>
 }
 
 #[tauri::command]
-fn set_allow_hosting(handle: AppHandle, app: State<'_, App>, enabled: bool) -> Reply<Overview> {
+fn set_p2p_mode(handle: AppHandle, app: State<'_, App>, enabled: bool) -> Reply<Overview> {
     let overview = app.change(|settings, _| {
-        settings.allow_hosting = enabled;
+        settings.p2p_mode = enabled;
         Ok(())
     })?;
     prepare_hosting(&handle);
@@ -479,7 +479,7 @@ fn prepare_hosting(handle: &AppHandle) {
     };
     let mut download = app.download.lock().unwrap();
     if let Some(running) = download.take() { running.abort(); }
-    if !app.settings().allow_hosting { report(maps::Status::default()); return; }
+    if !app.settings().p2p_mode { report(maps::Status::default()); return; }
     let Ok(installation) = Installation::find() else { return };
     let host_dir = host::directory(&installation);
     let _ = host::ensure_extracted(&host_dir);
@@ -879,7 +879,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             overview, select_server, check_address, add_server, rename_server, remove_server,
-            trust_again, open_external_url, set_player_name, set_multiple_instances, set_allow_hosting,
+            trust_again, open_external_url, set_player_name, set_multiple_instances, set_p2p_mode,
             set_input_fix, set_server_p2p, set_server_region, map_data, update_status, retry_update, open_logs, probe,
             sign_in, register, sign_in_discord, change_username, sign_out, change_password, social,
             queue_join, queue_status, queue_leave, play

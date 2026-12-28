@@ -82,7 +82,7 @@ pub fn explain(error: &anyhow::Error) -> String {
             Problem::NoRelease => "No update has been published yet. You can play with the files you have.".into(),
             Problem::BadList(_) => "The published update is incomplete or broken. Nothing was changed. Tell the BattleCat team.".into(),
             Problem::Damaged(path) => format!("{path} arrived damaged. Nothing was changed. Try again."),
-            Problem::Locked(path) => format!("{path} is in use, so nothing was changed. Close the game and other BattleCat programs, then try again."),
+            Problem::Locked(path) => format!("{path} is in use or blocked by antivirus, so nothing was changed. Close the game or add the game folder to your antivirus exclusions, then try again."),
         };
     }
     for cause in error.chain() {

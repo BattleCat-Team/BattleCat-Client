@@ -59,7 +59,7 @@ mod platform {
         if let Err(error) = created {
             unsafe { let _ = CloseHandle(ready); }
             crate::log::write(format!("Game start failed: {error}"));
-            bail!("The game could not be started.");
+            bail!("{}", explain_start_error(&error));
         }
         let game = Game { process: process.hProcess, ready, id: process.dwProcessId };
         let queued = queue_library(process.hProcess, process.hThread, &installation.core);
@@ -79,11 +79,11 @@ mod platform {
             }
             if let Some(code) = self.exit_code() {
                 crate::log::write(format!("Game exited during startup (code {code:#x})"));
-                bail!("The game closed while starting.");
+                bail!("{}", explain_startup_exit(code));
             }
             unsafe { let _ = TerminateProcess(self.process, 1); }
             crate::log::write("Game did not connect within two minutes and was closed");
-            bail!("The game did not connect in time. Please try again.");
+            bail!("The game did not connect within 2 minutes (BattleCat.dll may be blocked by antivirus). Check your antivirus exclusions and logs.");
         }
 
         pub fn wait_exit(&self) -> u32 {
@@ -104,16 +104,43 @@ mod platform {
         unsafe {
             let remote = VirtualAllocEx(process, None, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
             if remote.is_null() {
-                bail!("The game could not be prepared.");
+                let err = std::io::Error::last_os_error();
+                crate::log::write(format!("VirtualAllocEx failed: {err}"));
+                bail!("Cannot inject BattleCat.dll (VirtualAllocEx failed: {err}). Antivirus may be blocking the launcher.");
             }
-            let load = GetProcAddress(GetModuleHandleW(w!("kernel32.dll"))?, s!("LoadLibraryW")).context("The game could not be prepared.")?;
+            let load = GetProcAddress(GetModuleHandleW(w!("kernel32.dll"))?, s!("LoadLibraryW")).context("Cannot resolve LoadLibraryW.")?;
             let routine: PAPCFUNC = std::mem::transmute(load);
             if WriteProcessMemory(process, remote, path.as_ptr().cast(), bytes, None).is_err() || QueueUserAPC(routine, thread, remote as usize) == 0 {
+                let err = std::io::Error::last_os_error();
                 let _ = VirtualFreeEx(process, remote, 0, MEM_RELEASE);
-                bail!("The game could not be prepared.");
+                crate::log::write(format!("DLL injection failed: {err}"));
+                bail!("Cannot inject BattleCat.dll ({err}). Antivirus may be blocking the launcher.");
             }
         }
         Ok(())
+    }
+
+    fn explain_start_error(error: &windows::core::Error) -> String {
+        let raw = error.code().0 as u32 & 0xFFFF;
+        match raw {
+            5 => "Access denied starting XDefiant.exe (error 5). Check antivirus exclusions or run as administrator.".into(),
+            225 => "Windows Defender / antivirus blocked XDefiant.exe (error 225). Add the game folder to your antivirus exclusions.".into(),
+            740 => "XDefiant.exe requires administrator privileges (error 740). Disable 'Run as administrator' on XDefiant.exe or run the launcher as administrator.".into(),
+            193 => "XDefiant.exe is corrupted or not a valid 64-bit executable (error 193).".into(),
+            _ => format!("Could not start XDefiant.exe ({error})."),
+        }
+    }
+
+    fn explain_startup_exit(code: u32) -> String {
+        match code {
+            0xC000_0135 => "Game closed while starting: a required DLL is missing (0xC0000135). Install the Microsoft Visual C++ 2015-2022 x64 Redistributable and check antivirus quarantine.".into(),
+            0xC000_007B => "Game closed while starting: invalid/corrupted DLL architecture (0xC000007B). Reinstall Visual C++ x64 Redistributable and DirectX.".into(),
+            0xC000_0142 => "Game closed while starting: DLL failed to initialize (0xC0000142). Antivirus may be blocking inject/BattleCat.dll.".into(),
+            0xC000_0005 => "Game crashed while starting: access violation (0xC0000005). Check the logs folder (often corrupted/missing game files, overlays, or GPU drivers).".into(),
+            0xC000_001D => "Game crashed while starting: unsupported CPU instruction (0xC000001D). Your CPU may lack required AVX2 support.".into(),
+            0 => "Game exited immediately during startup (code 0x0). Make sure antivirus did not quarantine inject/BattleCat.dll or upc_r2_loader64.dll.".into(),
+            _ => format!("Game closed while starting (exit code {code:#x}). Check the game logs folder or launcher.log."),
+        }
     }
 
     pub(super) fn environment_block(variables: &[(String, String)]) -> Vec<u16> {

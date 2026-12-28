@@ -182,29 +182,6 @@ svg { fill: currentColor; }
 .badge.trusted { color: #b6c7e2; border-color: rgba(182, 199, 226, .26); background: rgba(182, 199, 226, .06); }
 .badge.region { color: var(--text); }
 
-.about-panel { display: grid; gap: 12px; }
-.about-panel h3 { margin-bottom: 0; }
-.server-description { margin: 0; color: var(--text); font-size: 13px; line-height: 1.5; white-space: pre-line; }
-.sync-badges { display: flex; flex-wrap: wrap; gap: 6px; }
-.sync-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 500;
-  border: 1px solid var(--line-strong);
-  background: var(--background);
-  color: var(--muted);
-}
-.sync-chip.active { color: #96ddb0; border-color: rgba(95, 184, 120, .38); background: rgba(95, 184, 120, .09); }
-.sync-chip.core { color: #c7d6ff; border-color: rgba(116, 169, 255, .32); background: rgba(116, 169, 255, .08); }
-.server-links { display: flex; flex-wrap: wrap; gap: 8px; }
-.server-links button { padding: 5px 12px; font-size: 12px; }
-.server-links button.discord-link { background: rgba(88, 101, 242, .18); border-color: rgba(88, 101, 242, .5); color: #cdd3ff; }
-.server-links button.discord-link:hover { background: rgba(88, 101, 242, .3); color: #ffffff; }
-
 .status {
   justify-self: start;
   display: inline-flex;
