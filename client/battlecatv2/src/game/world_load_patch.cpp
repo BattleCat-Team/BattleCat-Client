@@ -66,29 +66,16 @@ constexpr size_t kStreamerIsLoadingOffset = 0x8c8;
 constexpr size_t kStreamerProgressOffset = 0x9f4;
 constexpr size_t kStreamerProgressMirrorOffset = 0x9f8;
 
-// Season 3 (main_1963): RClient_LevelLoader::SetStreamHintPoint(Streamer*, const int32_t* slot, const float* pos).
-// Unconditionally calls Streamer::SetLoading(streamer, 1), which puts the engine into loading mode and drops
-// world/character LODs. On local death, RClient_Agent::OnKillerChanged calls it with slot == 2 without clearing
-// the reactive controller's streaming-done flag (+0xC48), leaving the world stuck at low LOD until respawn.
-constexpr uint32_t kSetStreamHintPointRva = 0x18ab1c0;
-constexpr Signature kSetStreamHintPointSig{
-    0x4c, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x55, 0x53
-};
-constexpr int32_t kDeathStreamHintSlot = 2;
-
 using WorldLoadUpdateFn = void(__fastcall*)(uintptr_t ctx);
 using FrontendStopFn = void(__fastcall*)(uintptr_t manager);
 using SetLoadingFn = void(__fastcall*)(uintptr_t streamer, uint8_t enable);
-using SetStreamHintPointFn = void*(__fastcall*)(uintptr_t streamer, const int32_t* slot, const void* pos);
 
 WorldLoadUpdateFn g_origWorldLoadUpdate = nullptr;
 FrontendStopFn g_origFrontendStop = nullptr;
 SetLoadingFn g_origSetLoading = nullptr;
-SetStreamHintPointFn g_origSetStreamHintPoint = nullptr;
 uintptr_t g_imageBase = 0;
 uint64_t g_deferStartTick = 0;
 std::atomic<bool> g_worldLoading{false};
-thread_local bool g_suppressDeathSetLoading = false;
 
 int32_t PendingLoadToDefer(uintptr_t ctx) {
     __try {
@@ -190,37 +177,11 @@ void ResetStaleLoadingProgress(uintptr_t streamer) {
 }
 
 void __fastcall HookSetLoading(uintptr_t streamer, uint8_t enable) {
-    if (enable != 0 && g_suppressDeathSetLoading) {
-        return;
-    }
     g_worldLoading.store(enable != 0, std::memory_order_relaxed);
     if (enable == 0) {
         ResetStaleLoadingProgress(streamer);
     }
     g_origSetLoading(streamer, enable);
-}
-
-bool ShouldSuppressDeathLoading(uintptr_t streamer, const int32_t* slot) {
-    __try {
-        if (streamer == 0 || slot == nullptr || *slot != kDeathStreamHintSlot) {
-            return false;
-        }
-        return *reinterpret_cast<const uint8_t*>(streamer + kStreamerLoadedOffset) != 0 &&
-               *reinterpret_cast<const uint8_t*>(streamer + kStreamerIsLoadingOffset) == 0;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-
-void* __fastcall HookSetStreamHintPoint(uintptr_t streamer, const int32_t* slot, const void* pos) {
-    if (!ShouldSuppressDeathLoading(streamer, slot)) {
-        return g_origSetStreamHintPoint(streamer, slot, pos);
-    }
-    const bool prev = g_suppressDeathSetLoading;
-    g_suppressDeathSetLoading = true;
-    void* const result = g_origSetStreamHintPoint(streamer, slot, pos);
-    g_suppressDeathSetLoading = prev;
-    return result;
 }
 
 }  // namespace
@@ -283,22 +244,6 @@ void InstallWorldLoadPatch() {
         } else {
             Log::Message(Log::Level::Warn, "WorldLoad", "%s",
                          BC_XOR("Could not turn on spawn loading progress fix (hook failed)").c_str());
-        }
-    }
-
-    Signature setStreamHintActual{};
-    if (g_origSetLoading != nullptr &&
-        memory.Read(kSetStreamHintPointRva, setStreamHintActual.data(), setStreamHintActual.size()) &&
-        setStreamHintActual == kSetStreamHintPointSig) {
-        if (Hooking::InstallProtected(
-                reinterpret_cast<SetStreamHintPointFn>(Crc::g_imageBase + kSetStreamHintPointRva),
-                &HookSetStreamHintPoint,
-                &g_origSetStreamHintPoint)) {
-            Log::Message(Log::Level::Info, "WorldLoad", "%s",
-                         BC_XOR("Death LOD streaming fix is active").c_str());
-        } else {
-            Log::Message(Log::Level::Warn, "WorldLoad", "%s",
-                         BC_XOR("Could not turn on death LOD streaming fix (hook failed)").c_str());
         }
     }
 }
