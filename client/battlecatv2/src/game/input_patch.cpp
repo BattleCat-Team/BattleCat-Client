@@ -11,6 +11,7 @@
 #include "crc/memory.h"
 #include "game/frame_done.h"
 #include "game/frame_pacer.h"
+#include "game/world_load_patch.h"
 #include "hook/protected.h"
 #include "log/logger.h"
 #include "str/str.h"
@@ -138,6 +139,10 @@ bool PresentsOnMainThread() {
     return g_device != nullptr && *reinterpret_cast<const uint8_t*>(Crc::g_imageBase + kRendererRva) == kDirectX11;
 }
 
+bool PacingActive() {
+    return PresentsOnMainThread() && !IsWorldLoading();
+}
+
 void ForgetOldSwapChain() {
     if (g_ownWait && *reinterpret_cast<IDXGISwapChain**>(g_window + kSwapChainOffset) != g_swapChain) {
         g_ownWait = false;
@@ -172,7 +177,7 @@ int64_t __fastcall HookWaitAndPresent(char* device, HANDLE handle) {
 }
 
 int64_t __fastcall HookWaitForDisplay(char* window, uint32_t frame, int64_t timeout, int64_t a4) {
-    if (!g_ownWait || GetCurrentThreadId() != g_mainThread || !PresentsOnMainThread()) {
+    if (!g_ownWait || GetCurrentThreadId() != g_mainThread || !PacingActive()) {
         return g_origWaitForDisplay(window, frame, timeout, a4);
     }
     ForgetOldSwapChain();
@@ -194,7 +199,7 @@ double ReadAtRefresh(double read) {
 
 int64_t __fastcall HookFrame(char* game, int64_t a2, int64_t a3, int64_t a4) {
     g_mainThread = GetCurrentThreadId();
-    const bool limitHere = PresentsOnMainThread();
+    const bool limitHere = PacingActive();
     if (limitHere) {
         *reinterpret_cast<int64_t*>(game + kLastLimitOffset) = 0;
     }
@@ -205,6 +210,10 @@ int64_t __fastcall HookFrame(char* game, int64_t a2, int64_t a3, int64_t a4) {
 }
 
 int64_t __fastcall HookReadInput() {
+    if (IsWorldLoading()) {
+        g_nextFrame = 0;
+        return g_origReadInput();
+    }
     if (PresentsOnMainThread()) {
         ForgetOldSwapChain();
         PresentEarly();
@@ -246,7 +255,8 @@ int64_t __fastcall HookPresent(char* window, uint32_t frame, int64_t a3, int64_t
     const bool reduceLatency = *reinterpret_cast<const int32_t*>(window + kReduceLatencyOffset) != 0;
     const bool mainThread = GetCurrentThreadId() == g_mainThread;
     int64_t result = 0;
-    if (reduceLatency && own != nullptr) {
+    const bool loading = IsWorldLoading();
+    if (!loading && reduceLatency && own != nullptr) {
         if (mainThread) {
             g_ownWait = false;
         }
@@ -258,7 +268,7 @@ int64_t __fastcall HookPresent(char* window, uint32_t frame, int64_t a3, int64_t
         result = g_origPresent(window, frame, a3, a4);
         handle = own;
     } else if (IDXGISwapChain* swapChain = *reinterpret_cast<IDXGISwapChain**>(window + kSwapChainOffset);
-               reduceLatency && swapChain != nullptr && mainThread && PresentsOnMainThread()) {
+               !loading && reduceLatency && swapChain != nullptr && mainThread && PresentsOnMainThread()) {
         const double start = NowMs();
         const uint32_t syncInterval = *reinterpret_cast<const uint32_t*>(window + kSyncIntervalOffset);
         const bool wait = syncInterval == 0 || !KeepsOrder();
