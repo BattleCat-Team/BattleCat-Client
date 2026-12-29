@@ -695,6 +695,7 @@ async function probeServer(address) {
 
 async function select(address) {
   if (address === overview.selected) return;
+  await leaveQueue(true);
   overview = await invoke("select_server", { address });
   say(ui.notice, "");
   renderList();
@@ -756,6 +757,7 @@ ui.check.addEventListener("submit", async (event) => {
 
 ui.confirm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  await leaveQueue(true);
   try {
     overview = await invoke("add_server", { name: ui.confirm.elements.name.value, address: checked.address });
   } catch (failure) {
@@ -853,6 +855,7 @@ ui.remove.addEventListener("click", async () => {
     return;
   }
   const address = overview.selected;
+  await leaveQueue(true);
   try {
     overview = await invoke("remove_server", { address });
   } catch (failure) {
@@ -880,8 +883,10 @@ ui.changePassword.addEventListener("submit", async (event) => {
 
 let queued = null;
 let queueTimer = null;
+let queueToken = 0;
 
 async function leaveQueue(silent = false) {
+  queueToken += 1;
   clearTimeout(queueTimer);
   queueTimer = null;
   if (!queued) return;
@@ -901,11 +906,11 @@ function showQueueStatus(status) {
   }
 }
 
-async function pollQueue() {
-  if (!queued) return;
+async function pollQueue(token) {
+  if (!queued || token !== queueToken) return;
   try {
     const status = await invoke("queue_status");
-    if (!queued) return;
+    if (!queued || token !== queueToken) return;
     if (status.status === "ready") {
       queued = null;
       clearTimeout(queueTimer);
@@ -925,13 +930,13 @@ async function pollQueue() {
     }
     if (status.status === "queued") {
       showQueueStatus(status);
-      queueTimer = setTimeout(pollQueue, status.pollMs || 3000);
+      queueTimer = setTimeout(() => pollQueue(token), status.pollMs || 3000);
       return;
     }
     await leaveQueue(true);
     say(ui.notice, "You left the queue. Press Play to rejoin.");
   } catch (failure) {
-    if (queued) queueTimer = setTimeout(pollQueue, 3000);
+    if (queued && token === queueToken) queueTimer = setTimeout(() => pollQueue(token), 3000);
   }
 }
 
@@ -940,6 +945,7 @@ ui.play.addEventListener("click", async () => {
     await leaveQueue();
     return;
   }
+  const token = ++queueToken;
   starting = true;
   updatePlay();
   say(ui.notice, "");
@@ -949,16 +955,21 @@ ui.play.addEventListener("click", async () => {
     if (failure.serverFull) {
       try {
         const status = await invoke("queue_join");
+        if (token !== queueToken) {
+          starting = false;
+          updatePlay();
+          return;
+        }
         if (status.status === "ready") {
           await invoke("play");
         } else if (status.status === "queued") {
           showQueueStatus(status);
-          queueTimer = setTimeout(pollQueue, status.pollMs || 3000);
+          queueTimer = setTimeout(() => pollQueue(token), status.pollMs || 3000);
         } else {
           say(ui.notice, failure.message, true);
         }
       } catch (qErr) {
-        say(ui.notice, qErr.message, true);
+        if (token === queueToken) say(ui.notice, qErr.message, true);
       }
     } else {
       say(ui.notice, failure.message, true);
