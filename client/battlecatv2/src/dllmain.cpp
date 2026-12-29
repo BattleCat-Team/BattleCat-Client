@@ -12,6 +12,9 @@
 #include "game/global_chat_patch.h"
 #include "game/input_patch.h"
 #include "game/netcode_patch.h"
+#ifdef _DEBUG
+#include "game/noclip.h"
+#endif
 #include "game/server_env.h"
 #include "hook/hook.h"
 #include "log/logger.h"
@@ -77,6 +80,9 @@ DWORD WINAPI Worker(LPVOID) {
             if (config.collisionImprovements) {
                 bc::Game::InstallCollisionPatch();
             }
+#ifdef _DEBUG
+            bc::Game::InstallNoclip();
+#endif
         }
         if (crcReady && bc::Settings::kSetServerEnv) {
             for (int attempt = 0; attempt < 24; ++attempt) {
