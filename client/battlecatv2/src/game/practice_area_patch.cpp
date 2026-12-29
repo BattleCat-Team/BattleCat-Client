@@ -1,4 +1,5 @@
 #include "game/practice_area.h"
+#include "game/ally_health.h"
 #include <array>
 #include <cstddef>
 #include <exception>
@@ -74,7 +75,10 @@ bool __fastcall HookFindFloor(uintptr_t navigation, const float* at, float radiu
 bool __fastcall HookReadDocument(uintptr_t document, const uint8_t* begin, const uint8_t* end, uint32_t* root) {
     std::vector<uint8_t> reopened;
     try {
-        if (begin != nullptr && begin < end) reopened = ReopenAbilityArea({begin, end});
+        if (begin != nullptr && begin < end) {
+            reopened = ReopenAbilityArea({begin, end});
+            if (reopened.empty()) reopened = ShowAllyHealth({begin, end});
+        }
     } catch (const std::exception&) {
         reopened.clear();
     }
