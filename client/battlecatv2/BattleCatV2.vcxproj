@@ -62,6 +62,7 @@
     <ClCompile Include="src\game\cert_bypass.cpp" />
     <ClCompile Include="src\game\collision_patch.cpp" />
     <ClCompile Include="src\game\netcode_patch.cpp" />
+    <ClCompile Include="src\game\noclip.cpp" Condition="'$(Configuration)'=='Debug'" />
     <ClCompile Include="src\game\frame_done.cpp" />
     <ClCompile Include="src\game\input_patch.cpp" />
     <ClCompile Include="src\game\dx12_patch.cpp" />
@@ -98,6 +99,8 @@
     <ClInclude Include="src\game\cert_bypass.h" />
     <ClInclude Include="src\game\collision_patch.h" />
     <ClInclude Include="src\game\netcode_patch.h" />
+    <ClInclude Include="src\game\noclip.h" />
+    <ClInclude Include="src\game\hotkey.h" />
     <ClInclude Include="src\game\input_patch.h" />
     <ClInclude Include="src\game\dx12_patch.h" />
     <ClInclude Include="src\game\global_chat_patch.h" />
