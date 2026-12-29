@@ -10,7 +10,7 @@ use url::Url;
 use crate::servers::{self, Server};
 use crate::trust::Identity;
 
-pub const OFFICIAL_ADDRESS: &str = "https://185.246.152.87";
+pub const OFFICIAL_ADDRESS: &str = "https://77.90.57.225";
 const FEATURED_URL: &str = "https://raw.githubusercontent.com/BattleCat-Team/BattleCat-Assets/main/featured-servers.json";
 const CACHE_FILE: &str = "featured-servers.json";
 const MAX_CATALOG_BYTES: usize = 256 * 1024;

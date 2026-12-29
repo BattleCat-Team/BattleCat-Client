@@ -44,7 +44,7 @@ is already 50% done and on its way.
    - **Auto-updates:** The launcher has a built-in auto-updater, so you only need to download this ZIP once. Whenever we release a new update, just restart the launcher and it will update itself
 4. **Add the official server:**
    - Click **+ Add server** in the bottom-left corner
-   - Enter `185.246.152.87` and click **Check**, then **Add server**
+   - Enter `77.90.57.225` and click **Check**, then **Add server**
 5. **Sign in with Discord** and click **Play**!
 
 On Linux the game runs under Proton with umu-launcher. There is no pre-built
