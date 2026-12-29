@@ -1,0 +1,120 @@
+#include <algorithm>
+#include <bit>
+#include <initializer_list>
+#include <utility>
+#include "game/map_document.h"
+#include "game/practice_area.h"
+#include "test.h"
+
+using bc::Game::MapDocument;
+using bc::Game::ReopenAbilityArea;
+
+namespace {
+
+uint32_t Key(MapDocument& map, const char* text) {
+    for (uint32_t i = 0; i < map.texts.size(); ++i) {
+        if (map.texts[i].isKey && map.texts[i].text == text) return MapDocument::TextValue(i);
+    }
+    map.texts.push_back({text, true});
+    return MapDocument::TextValue(static_cast<uint32_t>(map.texts.size() - 1));
+}
+
+uint32_t Node(MapDocument& map, std::initializer_list<uint32_t> items, std::initializer_list<std::pair<uint32_t, uint32_t>> values = {}) {
+    std::vector<uint32_t> words{static_cast<uint32_t>(items.size()), static_cast<uint32_t>(values.size())};
+    words.insert(words.end(), items);
+    for (const auto& [key, value] : values) words.push_back(key);
+    for (const auto& [key, value] : values) words.push_back(value);
+    return MapDocument::Reference(map.Add({MapDocument::kNode, false, words}));
+}
+
+uint32_t Uid(MapDocument& map, uint64_t low, uint64_t high) {
+    return MapDocument::Reference(map.Add({MapDocument::kUid, false, {static_cast<uint32_t>(low), static_cast<uint32_t>(low >> 32),
+        static_cast<uint32_t>(high), static_cast<uint32_t>(high >> 32)}}));
+}
+
+uint32_t Text(MapDocument& map, uint32_t uid, const char* text) {
+    return Node(map, {}, {{Key(map, "guid"), uid}, {Key(map, "lineVersion"), MapDocument::IntegerValue(6)},
+        {Key(map, "text"), MapDocument::TextValue(map.AddText(text))}});
+}
+
+// A section with a tree, the sign, the invisible wall, a fence and the Assault Course's panel.
+MapDocument Section() {
+    MapDocument map;
+    const uint32_t uid = Key(map, "uid"), inputs = Key(map, "graphInput"), matrix = Key(map, "matrix");
+    const uint32_t row = MapDocument::Reference(map.Add({5, false, {std::bit_cast<uint32_t>(1.f), 0, 0, std::bit_cast<uint32_t>(-744.9f)}}));
+    const uint32_t rows = Node(map, {row, row, row, row});
+    const uint32_t lightsOff = Node(map, {}, {{MapDocument::IntegerValue(110), 7}});
+    const uint32_t panelInputs = Node(map, {}, {{MapDocument::IntegerValue(102), Text(map, Uid(map, 1, 2), "Assault Course")},
+        {MapDocument::IntegerValue(104), Text(map, Uid(map, 3, 4), "Test your movement and reflexes.")}});
+    const uint32_t tree = Node(map, {}, {{matrix, rows}, {uid, Uid(map, 0x1111, 0x2222)}});
+    const uint32_t sign = Node(map, {}, {{uid, Uid(map, 0x1D1A6C8965FC94D3, 0x000D020C09D5D149)}, {inputs, lightsOff}, {matrix, rows}});
+    const uint32_t wall = Node(map, {}, {{uid, Uid(map, 0x1D1A6C8965FB2E73, 0x000BA6A8651E75A3)}});
+    const uint32_t fence = Node(map, {}, {{uid, Uid(map, 0x29E1002565FBD960, 0x0005DB16775621F6)}});
+    const uint32_t panel = Node(map, {}, {{uid, Uid(map, 0x93D8B0CA6203DF11, 0x0005C74B61B4C33F)}, {inputs, panelInputs}, {matrix, rows}});
+    map.root = Node(map, {tree, sign, wall, fence, panel});
+    return map;
+}
+
+bool Same(const MapDocument& a, const MapDocument& b) {
+    return a.root == b.root && a.sharedObjects == b.sharedObjects
+        && std::equal(a.texts.begin(), a.texts.end(), b.texts.begin(), b.texts.end(),
+            [](const auto& x, const auto& y) { return x.text == y.text && x.isKey == y.isKey; })
+        && std::equal(a.objects.begin(), a.objects.end(), b.objects.begin(), b.objects.end(),
+            [](const auto& x, const auto& y) { return x.type == y.type && x.shared == y.shared && x.words == y.words; });
+}
+
+std::string TextOf(MapDocument& map, uint32_t node) {
+    const uint32_t* text = map.Find(node, "text");
+    return text != nullptr ? map.texts[*text >> 3].text : "";
+}
+
+}
+
+TEST(MapDocumentsReadBackAsWritten) {
+    MapDocument map = Section();
+    for (const uint32_t word : {0u, 31u, 32u, 8191u, 8192u, 0x1fffffffu, 0x20000000u, 0x7fffffffu, 0x80000000u, 0xdfffffffu, 0xffffffffu}) {
+        map.Add({1, true, {word}});
+    }
+    map.sharedObjects = 11;
+    MapDocument read;
+    CHECK(MapDocument::Read(map.Write(), read));
+    CHECK(Same(map, read));
+}
+
+TEST(BrokenMapDocumentsAreRefused) {
+    const std::vector<uint8_t> whole = Section().Write();
+    MapDocument read;
+    for (size_t size = 0; size < whole.size(); ++size) CHECK(!MapDocument::Read({whole.data(), size}, read));
+    std::vector<uint8_t> longer = whole;
+    longer.push_back(0);
+    CHECK(!MapDocument::Read(longer, read));
+}
+
+TEST(TheAbilityAreaIsReopened) {
+    MapDocument before = Section(), after;
+    CHECK(MapDocument::Read(ReopenAbilityArea(before.Write()), after));
+    const std::vector<uint32_t> root = after.objects[after.Referenced(after.root)].words;
+    // The wall and the fence are gone, the panel is new.
+    CHECK(root.size() == 6 && root[0] == 4 && root[1] == 0);
+    if (root.size() != 6) return;
+    const uint32_t tree = after.Referenced(root[2]), sign = after.Referenced(root[3]), course = after.Referenced(root[4]), panel = after.Referenced(root[5]);
+    CHECK(after.Find(tree, "matrix") != nullptr);
+    CHECK(after.Find(sign, "graphInput") == nullptr && after.Find(sign, "matrix") != nullptr && after.Find(sign, "uid") != nullptr);
+
+    const auto title = [&](uint32_t entity) { return after.Referenced(*after.Find(after.Referenced(*after.Find(entity, "graphInput")), 102)); };
+    CHECK(TextOf(after, title(course)) == "Assault Course");
+    CHECK(TextOf(after, title(panel)) == "Abilities & Ultras");
+    const auto x = [&](uint32_t entity) {
+        const uint32_t row = after.objects[after.Referenced(*after.Find(entity, "matrix"))].words[2];
+        return std::bit_cast<float>(after.objects[after.Referenced(row)].words[3]);
+    };
+    CHECK(x(course) == -744.9f && x(panel) < -751.f);
+}
+
+TEST(OtherMapSectionsStayAsTheyAre) {
+    MapDocument map = Section();
+    map.objects.clear();
+    map.root = Node(map, {Node(map, {}, {{Key(map, "uid"), Uid(map, 0x1111, 0x2222)}})});
+    CHECK(ReopenAbilityArea(map.Write()).empty());
+    CHECK(ReopenAbilityArea({}).empty());
+}

@@ -87,6 +87,15 @@
     <ClCompile Include="src\game\collision_patch.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
+    <ClCompile Include="src\game\map_document.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\game\practice_area.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\game\practice_area_patch.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
     <ClCompile Include="src\game\dx12_patch.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
@@ -180,6 +189,12 @@
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\collision_patch.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\map_document.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\practice_area.h">
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\dx12_patch.h">

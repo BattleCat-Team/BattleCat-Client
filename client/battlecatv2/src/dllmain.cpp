@@ -12,6 +12,7 @@
 #include "game/global_chat_patch.h"
 #include "game/input_patch.h"
 #include "game/netcode_patch.h"
+#include "game/practice_area.h"
 #include "game/server_env.h"
 #include "hook/hook.h"
 #include "hook/protected.h"
@@ -76,6 +77,7 @@ DWORD WINAPI Worker(LPVOID) {
             bc::Game::InstallDx12Patch();
             bc::Game::InstallWorldLoadPatch();
             bc::Game::InstallGlobalChatPatch();
+            bc::Game::InstallPracticeAreaPatch();
             if (config.collisionImprovements) {
                 bc::Game::InstallCollisionPatch();
             }
