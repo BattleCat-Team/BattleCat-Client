@@ -23,21 +23,28 @@ constexpr Uid kPlayerBlocker = MakeUid(0x1D1A6C8965FB2E73, 0x000BA6A8651E75A3);
 constexpr std::array kClosure{
     MakeUid(0x29E1002565FBD960, 0x0005DB16775621F6),  // fences
     MakeUid(0x29E1002565FBD960, 0x0005DB18F703BF1B),
-    MakeUid(0x29E1002565FBD960, 0x0005DB175CE0D0BC),
     MakeUid(0x29E1002565FBD97A, 0x0005DB297B34D0A5),  // caution tapes
     MakeUid(0x29E1002565FBD97A, 0x0005DB2A7F2B83B5),
     MakeUid(0x29E1002565FBD97A, 0x0005DB2B4F23A7B8),
     MakeUid(0x29E1002565FBD97A, 0x0005DB2C645C802F),
 };
+// The Rabbid that leaned on the fences. The Rabbid hunt needs it, so it stands beside the planter now.
+constexpr Uid kRabbid = MakeUid(0x29E1002565FBD960, 0x0005DB175CE0D0BC);
 // The sign above the entrance; its inputs only turn its lights off.
 constexpr Uid kSign = MakeUid(0x1D1A6C8965FC94D3, 0x000D020C09D5D149);
 
 // The panel in front of the Assault Course, which the new one copies.
 constexpr Uid kCoursePanel = MakeUid(0x93D8B0CA6203DF11, 0x0005C74B61B4C33F);
-constexpr std::array<std::array<float, 4>, 3> kPanelMatrix{{
+using Matrix = std::array<std::array<float, 4>, 3>;
+constexpr Matrix kPanelMatrix{{
     {0.95533556f, 0.f, 0.29552001f, -751.68042f},
     {0.f, 0.99999881f, 0.f, 26.565001f},
     {-0.29552001f, 0.f, 0.95533556f, 273.17914f},
+}};
+constexpr Matrix kRabbidMatrix{{
+    {0.95533556f, 0.f, 0.29552001f, -752.85f},
+    {0.f, 1.f, 0.f, 25.13f},
+    {-0.29552001f, 0.f, 0.95533556f, 275.05f},
 }};
 // The game still has the translations of both texts. It shows the ones here only without them.
 struct PanelText {
@@ -94,6 +101,18 @@ uint32_t AddRow(MapDocument& map, std::vector<uint32_t> row) {
     return MapDocument::Reference(map.Add({kFloat4, false, std::move(row)}));
 }
 
+bool Place(MapDocument& map, uint32_t entity, const Matrix& place) {
+    const uint32_t matrix = Detach(map, entity, "matrix");
+    if (matrix == MapDocument::kNoObject || map.objects[matrix].words[0] < place.size()) return false;
+    for (size_t i = 0; i < place.size(); ++i) {
+        std::vector<uint32_t> row;
+        for (const float value : place[i]) row.push_back(std::bit_cast<uint32_t>(value));
+        const uint32_t added = AddRow(map, std::move(row));
+        map.objects[matrix].words[2 + i] = added;
+    }
+    return true;
+}
+
 void Sink(MapDocument& map, uint32_t entity) {
     const uint32_t matrix = Detach(map, entity, "matrix");
     if (matrix == MapDocument::kNoObject || map.objects[matrix].words[0] < 2) return;
@@ -110,14 +129,7 @@ bool BecomePanel(MapDocument& map, uint32_t entity, uint32_t source) {
     const uint32_t* uid = map.Find(entity, "uid");
     const uint32_t panel = map.Add(MapDocument::Object(map.objects[source]));
     if (uid == nullptr || !Set(map, panel, "uid", *uid)) return false;
-    const uint32_t matrix = Detach(map, panel, "matrix");
-    if (matrix == MapDocument::kNoObject || map.objects[matrix].words[0] < kPanelMatrix.size()) return false;
-    for (size_t i = 0; i < kPanelMatrix.size(); ++i) {
-        std::vector<uint32_t> row;
-        for (const float value : kPanelMatrix[i]) row.push_back(std::bit_cast<uint32_t>(value));
-        const uint32_t added = AddRow(map, std::move(row));
-        map.objects[matrix].words[2 + i] = added;
-    }
+    if (!Place(map, panel, kPanelMatrix)) return false;
     const uint32_t inputs = Detach(map, panel, "graphInput");
     for (const PanelText& text : kPanelTexts) {
         const uint32_t node = inputs != MapDocument::kNoObject ? Detach(map, inputs, text.input) : MapDocument::kNoObject;
@@ -148,6 +160,7 @@ std::vector<uint8_t> ReopenAbilityArea(std::span<const uint8_t> section) {
         const auto is = [&](const Uid& uid) { return HasUid(map, entity, uid); };
         if (is(kPlayerBlocker)) blocker = entity;
         else if (is(kCoursePanel)) coursePanel = entity;
+        else if (is(kRabbid)) Place(map, entity, kRabbidMatrix);
         else if (is(kSign)) map.Erase(entity, "graphInput");
         else if (std::any_of(kClosure.begin(), kClosure.end(), is)) Sink(map, entity);
     }

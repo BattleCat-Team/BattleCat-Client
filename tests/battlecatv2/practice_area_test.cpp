@@ -37,7 +37,7 @@ uint32_t Text(MapDocument& map, uint32_t uid, const char* text) {
         {Key(map, "text"), MapDocument::TextValue(map.AddText(text))}});
 }
 
-// A section with a tree, the sign, the invisible wall, a fence and the Assault Course's panel.
+// A section with a tree, the sign, the invisible wall, a fence, the Assault Course's panel and the Rabbid.
 MapDocument Section() {
     MapDocument map;
     const uint32_t uid = Key(map, "uid"), inputs = Key(map, "graphInput"), matrix = Key(map, "matrix");
@@ -51,7 +51,8 @@ MapDocument Section() {
     const uint32_t wall = Node(map, {}, {{uid, Uid(map, 0x1D1A6C8965FB2E73, 0x000BA6A8651E75A3)}, {matrix, rows}});
     const uint32_t fence = Node(map, {}, {{uid, Uid(map, 0x29E1002565FBD960, 0x0005DB16775621F6)}, {matrix, rows}});
     const uint32_t panel = Node(map, {}, {{uid, Uid(map, 0x93D8B0CA6203DF11, 0x0005C74B61B4C33F)}, {inputs, panelInputs}, {matrix, rows}});
-    map.root = Node(map, {tree, sign, wall, fence, panel});
+    const uint32_t rabbid = Node(map, {}, {{uid, Uid(map, 0x29E1002565FBD960, 0x0005DB175CE0D0BC)}, {matrix, rows}});
+    map.root = Node(map, {tree, sign, wall, fence, panel, rabbid});
     return map;
 }
 
@@ -109,10 +110,10 @@ TEST(TheAbilityAreaIsReopened) {
     // The map also stores the number of entities, so each stays in its place.
     const std::vector<uint32_t> root = after.objects[after.Referenced(after.root)].words;
     const std::vector<uint32_t> rootBefore = before.objects[before.Referenced(before.root)].words;
-    CHECK(root.size() == 7 && root[0] == rootBefore[0] && root[1] == 0);
-    if (root.size() != 7) return;
+    CHECK(root.size() == 8 && root[0] == rootBefore[0] && root[1] == 0);
+    if (root.size() != 8) return;
     const uint32_t tree = after.Referenced(root[2]), sign = after.Referenced(root[3]), panel = after.Referenced(root[4]),
-        fence = after.Referenced(root[5]), course = after.Referenced(root[6]);
+        fence = after.Referenced(root[5]), course = after.Referenced(root[6]), rabbid = after.Referenced(root[7]);
     const auto uid = [](MapDocument& map, uint32_t entity) { return map.objects[map.Referenced(*map.Find(entity, "uid"))].words; };
     for (uint32_t i = 2; i < root.size(); ++i) CHECK(uid(after, after.Referenced(root[i])) == uid(before, before.Referenced(rootBefore[i])));
     CHECK(after.Find(sign, "graphInput") == nullptr && after.Find(sign, "matrix") != nullptr);
@@ -125,6 +126,7 @@ TEST(TheAbilityAreaIsReopened) {
         return std::bit_cast<float>(after.objects[after.Referenced(row)].words[3]);
     };
     CHECK(place(course, 0) == -744.9f && place(panel, 0) < -751.f);
+    CHECK(place(rabbid, 0) == -752.85f && place(rabbid, 1) == 25.13f && place(rabbid, 2) == 275.05f);
     CHECK(place(fence, 0) == -744.9f && place(fence, 1) == -804.9f && place(tree, 1) == -744.9f && place(sign, 1) == -744.9f);
 }
 
