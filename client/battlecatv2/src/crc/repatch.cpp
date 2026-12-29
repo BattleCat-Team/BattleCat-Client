@@ -1,5 +1,6 @@
 #include "crc/repatch.h"
 #include <algorithm>
+#include <utility>
 
 namespace bc::Crc {
 
@@ -111,22 +112,50 @@ bool Repatch::ResealRange(uint32_t rva, uint32_t len) {
         working.SetCrc(i, Crc32(content));
         touched = true;
     }
-    if (!touched || working == table_) {
+    return !touched || (Seal(std::move(working), prepared_) && Finish());
+}
+
+bool Repatch::Seal(Table&& table, Reseal& out) const {
+    out = {};
+    if (!(table == table_)) {
+        out.cipher = table.Encrypt(profile_.seed);
+        out.root = Crc32(out.cipher);
+        out.firstByte = static_cast<uint32_t>(table_.FirstDifferentWord(table)) * 4;
+        out.cipher.erase(out.cipher.begin(), out.cipher.begin() + out.firstByte);
+    }
+    out.table = std::move(table);
+    return true;
+}
+
+bool Repatch::Prepare() {
+    prepared_ = {};
+    if (!loaded_) {
+        return false;
+    }
+    Table working = table_;
+    const bool computed = RecomputeAffected(working);
+    pending_.clear();
+    return computed && Seal(std::move(working), prepared_);
+}
+
+bool Repatch::Finish() {
+    const Reseal sealed = std::move(prepared_);
+    prepared_ = {};
+    if (sealed.table.Count() == 0) {
+        return false;
+    }
+    if (sealed.cipher.empty()) {
         return true;
     }
-
-    const std::vector<uint8_t> cipher = working.Encrypt(profile_.seed);
-    const uint32_t newRoot = Crc32(cipher);
-    const uint32_t suffixByte = static_cast<uint32_t>(table_.FirstDifferentWord(working)) * 4;
-    if (!memory_.Write(profile_.tableRva + suffixByte, cipher.data() + suffixByte, cipher.size() - suffixByte) ||
-        !memory_.Write(profile_.rootRva, &newRoot, sizeof(newRoot))) {
+    if (!memory_.Write(profile_.tableRva + sealed.firstByte, sealed.cipher.data(), sealed.cipher.size()) ||
+        !memory_.Write(profile_.rootRva, &sealed.root, sizeof(sealed.root))) {
         const std::vector<uint8_t> oldCipher = table_.Encrypt(profile_.seed);
         memory_.Write(profile_.tableRva, oldCipher.data(), oldCipher.size());
         memory_.Write(profile_.rootRva, &root_, sizeof(root_));
         return false;
     }
-    table_ = working;
-    root_ = newRoot;
+    table_ = sealed.table;
+    root_ = sealed.root;
     return true;
 }
 

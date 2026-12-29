@@ -174,6 +174,34 @@ TEST(reseal_rebuilds_the_table_after_an_external_write) {
     CHECK(reload.Load());
 }
 
+TEST(prepared_table_goes_in_only_after_the_code_and_fits_it) {
+    FakeImage image(0x1000);
+    FillCode(image);
+    InstallTable(image);
+    Repatch repatch(image, kProfile);
+    CHECK(repatch.Load());
+    CHECK(!repatch.Finish());
+
+    const std::vector<uint8_t> before = image.bytes;
+    const uint8_t jump[5] = {0xe9, 1, 2, 3, 4};
+    repatch.Stage(0x20e, jump, sizeof(jump));
+    repatch.Stage(0x100, jump, sizeof(jump));
+    CHECK(repatch.Prepare());
+    CHECK(image.bytes == before);
+    image.Write(0x20e, jump, sizeof(jump));
+    image.Write(0x100, jump, sizeof(jump));
+    CHECK(repatch.Finish());
+    CHECK(CurrentTable(image).At(0).crc == image.Crc(0x100, 16));
+    CHECK(CurrentTable(image).At(1).crc == image.Crc(0x200, 16));
+    Repatch reload(image, kProfile);
+    CHECK(reload.Load());
+
+    const std::vector<uint8_t> sealed = image.bytes;
+    repatch.Stage(0x300, jump, sizeof(jump));
+    CHECK(repatch.Prepare() && repatch.Finish());
+    CHECK(image.bytes == sealed);
+}
+
 TEST(finder_resolves_anchors_from_string_patterns_and_validates) {
     using bc::Crc::BuildPatterns;
     using bc::Crc::FindProfile;

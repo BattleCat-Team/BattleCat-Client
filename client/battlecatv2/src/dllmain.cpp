@@ -14,6 +14,7 @@
 #include "game/netcode_patch.h"
 #include "game/server_env.h"
 #include "hook/hook.h"
+#include "hook/protected.h"
 #include "log/logger.h"
 #include "net/routing.h"
 #include "str/str.h"
@@ -68,6 +69,7 @@ DWORD WINAPI Worker(LPVOID) {
             if (config.tls == bc::Config::TlsMode::OwnCa) {
                 bc::Log::Message(bc::Log::Level::Trace, "Connection", "%s", BC_XOR("own CA verification not implemented yet. Falling back to the insecure path").c_str());
             }
+            bc::Hooking::BeginProtectedBatch();
             bc::Game::InstallCertBypass();
             bc::Game::InstallNetcodePatch();
             bc::Game::InstallInputPatch();
@@ -76,6 +78,9 @@ DWORD WINAPI Worker(LPVOID) {
             bc::Game::InstallGlobalChatPatch();
             if (config.collisionImprovements) {
                 bc::Game::InstallCollisionPatch();
+            }
+            if (bc::Hooking::FinishProtectedBatch()) {
+                bc::Log::Message(bc::Log::Level::Info, "Startup", "%s", BC_XOR("All game fixes are turned on").c_str());
             }
         }
         if (crcReady && bc::Settings::kSetServerEnv) {
