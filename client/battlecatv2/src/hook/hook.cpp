@@ -19,6 +19,14 @@ bool Enable(void* target) {
     return MH_EnableHook(target) == MH_OK;
 }
 
+bool Queue(void* target) {
+    return MH_QueueEnableHook(target) == MH_OK;
+}
+
+bool EnableQueued() {
+    return MH_ApplyQueued() == MH_OK;
+}
+
 bool Disable(void* target) {
     return MH_DisableHook(target) == MH_OK;
 }

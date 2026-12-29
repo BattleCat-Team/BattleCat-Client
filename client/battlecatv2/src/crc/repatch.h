@@ -28,6 +28,11 @@ public:
 
     bool ResealRange(uint32_t rva, uint32_t len);
 
+    // For staged code that something else is about to write: Prepare works out the table that fits it, and Finish puts
+    // the table in place right after, so the game's check hardly ever sees one without the other.
+    bool Prepare();
+    bool Finish();
+
 private:
     struct Write {
         uint32_t rva = 0;
@@ -44,6 +49,15 @@ private:
     uint32_t root_ = 0;
     bool loaded_ = false;
     std::vector<Write> pending_;
+
+    struct Reseal {
+        Table table;
+        uint32_t root = 0;
+        uint32_t firstByte = 0;
+        std::vector<uint8_t> cipher;  // From firstByte on.
+    };
+    bool Seal(Table&& table, Reseal& out) const;
+    Reseal prepared_;
 };
 
 }

@@ -7,6 +7,9 @@ void Shutdown();
 
 bool Create(void* target, void* detour, void** original);
 bool Enable(void* target);
+// Turns on all queued hooks together.
+bool Queue(void* target);
+bool EnableQueued();
 bool Disable(void* target);
 bool Remove(void* target);
 

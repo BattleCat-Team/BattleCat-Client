@@ -48,17 +48,30 @@
     <ClCompile Include="src\config\config.cpp" />
     <ClCompile Include="src\log\logger.cpp" />
     <ClCompile Include="src\memory\memory.cpp" />
-    <ClCompile Include="src\crc\table.cpp" />
-    <ClCompile Include="src\crc\repatch.cpp" />
+    <ClCompile Include="src\crc\table.cpp">
+      <!-- Fast in Debug too: our hooks have to be in before the game checks its code. -->
+      <Optimization Condition="'$(Configuration)'=='Debug'">MaxSpeed</Optimization>
+      <BasicRuntimeChecks Condition="'$(Configuration)'=='Debug'">Default</BasicRuntimeChecks>
+    </ClCompile>
+    <ClCompile Include="src\crc\repatch.cpp">
+      <Optimization Condition="'$(Configuration)'=='Debug'">MaxSpeed</Optimization>
+      <BasicRuntimeChecks Condition="'$(Configuration)'=='Debug'">Default</BasicRuntimeChecks>
+    </ClCompile>
     <ClCompile Include="src\crc\finder.cpp" />
-    <ClCompile Include="src\crc\structural_finder.cpp" />
+    <ClCompile Include="src\crc\structural_finder.cpp">
+      <Optimization Condition="'$(Configuration)'=='Debug'">MaxSpeed</Optimization>
+      <BasicRuntimeChecks Condition="'$(Configuration)'=='Debug'">Default</BasicRuntimeChecks>
+    </ClCompile>
     <ClCompile Include="src\crc\memory.cpp" />
     <ClCompile Include="src\crc\bootstrap.cpp" />
     <ClCompile Include="src\hook\hook.cpp" />
     <ClCompile Include="src\hook\protected.cpp" />
     <ClCompile Include="src\hook\vmp.cpp" />
     <ClCompile Include="src\net\routing.cpp" />
-    <ClCompile Include="src\game\sites.cpp" />
+    <ClCompile Include="src\game\sites.cpp">
+      <Optimization Condition="'$(Configuration)'=='Debug'">MaxSpeed</Optimization>
+      <BasicRuntimeChecks Condition="'$(Configuration)'=='Debug'">Default</BasicRuntimeChecks>
+    </ClCompile>
     <ClCompile Include="src\game\cert_bypass.cpp" />
     <ClCompile Include="src\game\collision_patch.cpp" />
     <ClCompile Include="src\game\netcode_patch.cpp" />
