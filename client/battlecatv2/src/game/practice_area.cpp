@@ -17,10 +17,10 @@ constexpr Uid MakeUid(uint64_t low, uint64_t high) {
     return {static_cast<uint32_t>(low), static_cast<uint32_t>(low >> 32), static_cast<uint32_t>(high), static_cast<uint32_t>(high >> 32)};
 }
 
+// The invisible wall in the entrance.
 constexpr Uid kPlayerBlocker = MakeUid(0x1D1A6C8965FB2E73, 0x000BA6A8651E75A3);
-// What closes the entrance besides the invisible wall.
+// What else closes the entrance.
 constexpr std::array kClosure{
-    kPlayerBlocker,
     MakeUid(0x29E1002565FBD960, 0x0005DB16775621F6),  // fences
     MakeUid(0x29E1002565FBD960, 0x0005DB18F703BF1B),
     MakeUid(0x29E1002565FBD960, 0x0005DB175CE0D0BC),
@@ -34,7 +34,6 @@ constexpr Uid kSign = MakeUid(0x1D1A6C8965FC94D3, 0x000D020C09D5D149);
 
 // The panel in front of the Assault Course, which the new one copies.
 constexpr Uid kCoursePanel = MakeUid(0x93D8B0CA6203DF11, 0x0005C74B61B4C33F);
-constexpr Uid kPanel = MakeUid(0x93D8B0CA61D6F64C, 0x000AE2401A352752);
 constexpr std::array<std::array<float, 4>, 3> kPanelMatrix{{
     {0.95533556f, 0.f, 0.29552001f, -751.68042f},
     {0.f, 0.99999881f, 0.f, 26.565001f},
@@ -52,6 +51,8 @@ constexpr std::array kPanelTexts{
     PanelText{104, MakeUid(0x93D8B0CA61D6F64C, 0x000AE242FD29CFCF), 8, "Test your skills and ultra on different bot behaviors."},
 };
 constexpr uint32_t kFloat4 = 5;
+// Puts a prop far below the map, where nobody sees or touches it.
+constexpr float kSinkBy = 60.f;
 
 bool Contains(std::span<const uint8_t> section, const Uid& uid) {
     std::vector<uint8_t> bytes;
@@ -89,17 +90,33 @@ bool Set(MapDocument& map, uint32_t node, Key key, uint32_t value) {
     return true;
 }
 
-// The panel's entity, or kNoObject when the source is not built as expected.
-uint32_t AddPanel(MapDocument& map, uint32_t source) {
+uint32_t AddRow(MapDocument& map, std::vector<uint32_t> row) {
+    return MapDocument::Reference(map.Add({kFloat4, false, std::move(row)}));
+}
+
+void Sink(MapDocument& map, uint32_t entity) {
+    const uint32_t matrix = Detach(map, entity, "matrix");
+    if (matrix == MapDocument::kNoObject || map.objects[matrix].words[0] < 2) return;
+    const uint32_t height = map.Referenced(map.objects[matrix].words[3]);
+    if (height == MapDocument::kNoObject || map.objects[height].type != kFloat4) return;
+    std::vector<uint32_t> row = map.objects[height].words;
+    row[3] = std::bit_cast<uint32_t>(std::bit_cast<float>(row[3]) - kSinkBy);
+    const uint32_t lowered = AddRow(map, std::move(row));
+    map.objects[matrix].words[3] = lowered;
+}
+
+// Turns `entity` into the area's panel, but for its uid. False when the source is not built as expected.
+bool BecomePanel(MapDocument& map, uint32_t entity, uint32_t source) {
+    const uint32_t* uid = map.Find(entity, "uid");
     const uint32_t panel = map.Add(MapDocument::Object(map.objects[source]));
-    if (!Set(map, panel, "uid", AddUid(map, kPanel))) return MapDocument::kNoObject;
+    if (uid == nullptr || !Set(map, panel, "uid", *uid)) return false;
     const uint32_t matrix = Detach(map, panel, "matrix");
-    if (matrix == MapDocument::kNoObject || map.objects[matrix].words[0] < kPanelMatrix.size()) return MapDocument::kNoObject;
-    for (size_t row = 0; row < kPanelMatrix.size(); ++row) {
-        std::vector<uint32_t> words;
-        for (const float value : kPanelMatrix[row]) words.push_back(std::bit_cast<uint32_t>(value));
-        const uint32_t added = map.Add({kFloat4, false, std::move(words)});
-        map.objects[matrix].words[2 + row] = MapDocument::Reference(added);
+    if (matrix == MapDocument::kNoObject || map.objects[matrix].words[0] < kPanelMatrix.size()) return false;
+    for (size_t i = 0; i < kPanelMatrix.size(); ++i) {
+        std::vector<uint32_t> row;
+        for (const float value : kPanelMatrix[i]) row.push_back(std::bit_cast<uint32_t>(value));
+        const uint32_t added = AddRow(map, std::move(row));
+        map.objects[matrix].words[2 + i] = added;
     }
     const uint32_t inputs = Detach(map, panel, "graphInput");
     for (const PanelText& text : kPanelTexts) {
@@ -107,10 +124,11 @@ uint32_t AddPanel(MapDocument& map, uint32_t source) {
         if (node == MapDocument::kNoObject || !Set(map, node, "guid", AddUid(map, text.uid))
             || !Set(map, node, "lineVersion", MapDocument::IntegerValue(text.version))
             || !Set(map, node, "text", MapDocument::TextValue(map.AddText(text.text)))) {
-            return MapDocument::kNoObject;
+            return false;
         }
     }
-    return panel;
+    map.objects[entity].words = std::vector<uint32_t>(map.objects[panel].words);
+    return true;
 }
 
 }  // namespace
@@ -122,28 +140,23 @@ std::vector<uint8_t> ReopenAbilityArea(std::span<const uint8_t> section) {
     const uint32_t root = map.Referenced(map.root);
     if (root == MapDocument::kNoObject || map.objects[root].type != MapDocument::kNode) return {};
 
-    const std::vector<uint32_t> before(map.objects[root].words);
-    std::vector<uint32_t> entities;
-    uint32_t coursePanel = MapDocument::kNoObject;
-    bool hasPanel = false;
-    for (uint32_t i = 0; i < before[0]; ++i) {
-        const uint32_t entity = map.Referenced(before[2 + i]);
-        if (std::any_of(kClosure.begin(), kClosure.end(), [&](const Uid& uid) { return HasUid(map, entity, uid); })) continue;
-        entities.push_back(before[2 + i]);
-        if (HasUid(map, entity, kSign)) map.Erase(entity, "graphInput");
-        if (HasUid(map, entity, kCoursePanel)) coursePanel = entity;
-        hasPanel = hasPanel || HasUid(map, entity, kPanel);
+    // The map also stores how many entities a section has, so none go or come.
+    const std::vector<uint32_t> items(map.objects[root].words.begin() + 2, map.objects[root].words.begin() + 2 + map.objects[root].words[0]);
+    uint32_t blocker = MapDocument::kNoObject, coursePanel = MapDocument::kNoObject;
+    for (const uint32_t item : items) {
+        const uint32_t entity = map.Referenced(item);
+        const auto is = [&](const Uid& uid) { return HasUid(map, entity, uid); };
+        if (is(kPlayerBlocker)) blocker = entity;
+        else if (is(kCoursePanel)) coursePanel = entity;
+        else if (is(kSign)) map.Erase(entity, "graphInput");
+        else if (std::any_of(kClosure.begin(), kClosure.end(), is)) Sink(map, entity);
     }
-    if (coursePanel != MapDocument::kNoObject && !hasPanel) {
-        const uint32_t panel = AddPanel(map, coursePanel);
-        if (panel != MapDocument::kNoObject) entities.push_back(MapDocument::Reference(panel));
+    if (blocker != MapDocument::kNoObject && (coursePanel == MapDocument::kNoObject || !BecomePanel(map, blocker, coursePanel))) {
+        Sink(map, blocker);
     }
-
-    std::vector<uint32_t>& words = map.objects[root].words;
-    words.assign({static_cast<uint32_t>(entities.size()), before[1]});
-    words.insert(words.end(), entities.begin(), entities.end());
-    words.insert(words.end(), before.begin() + 2 + before[0], before.end());
-    return map.Write();
+    std::vector<uint8_t> reopened = map.Ordered().Write();
+    // The game would drop a section it cannot read and wait for it forever.
+    return MapDocument::Read(reopened, map) ? reopened : std::vector<uint8_t>();
 }
 
 }  // namespace bc::Game

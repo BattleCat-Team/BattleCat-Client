@@ -121,7 +121,59 @@ bool MapDocument::Read(std::span<const uint8_t> bytes, MapDocument& document) {
         document.objects.push_back({type, (tag & 1) != 0, {first, first + static_cast<ptrdiff_t>(size)}});
         used += size;
     }
-    return !reader.Failed() && used == words.size() && reader.Left() == 0;
+    if (reader.Failed() || used != words.size() || reader.Left() != 0 || !document.IsValid(document.root, objectCount)) return false;
+    for (uint32_t i = 0; i < objectCount; ++i) {
+        const Object& object = document.objects[i];
+        if (object.type == kNode && !std::all_of(object.words.begin() + 2, object.words.end(), [&](uint32_t value) { return document.IsValid(value, i); })) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool MapDocument::IsValid(uint32_t value, uint32_t objectsBefore) const {
+    if ((value & 3) == 2) return value >> 3 < texts.size();
+    // The first three references are constants.
+    return (value & 3) != 3 || value >> 2 < 3 || (value >> 2) - 3 < objectsBefore;
+}
+
+MapDocument MapDocument::Ordered() const {
+    MapDocument ordered;
+    ordered.texts = texts;
+    ordered.sharedObjects = sharedObjects;
+    ordered.objects.reserve(objects.size());
+    constexpr uint32_t kUnplaced = UINT32_MAX;
+    std::vector<uint32_t> placed(objects.size(), kUnplaced);
+    const auto moved = [&](uint32_t value) {
+        const uint32_t object = Referenced(value);
+        return object == kNoObject ? value : Reference(placed[object]);
+    };
+    std::vector<uint32_t> waiting;
+    for (uint32_t i = 0; i < objects.size(); ++i) {
+        waiting.push_back(i);
+        while (!waiting.empty()) {
+            const uint32_t next = waiting.back();
+            const size_t before = waiting.size();
+            Object object = objects[next];
+            if (placed[next] == kUnplaced && object.type == kNode) {
+                for (size_t word = object.words.size(); word > 2; --word) {
+                    const uint32_t needed = Referenced(object.words[word - 1]);
+                    if (needed != kNoObject && placed[needed] == kUnplaced) waiting.push_back(needed);
+                }
+            }
+            // A document that refers in circles has no order.
+            if (waiting.size() > before) {
+                if (waiting.size() > kMaxCount) return {};
+                continue;
+            }
+            waiting.pop_back();
+            if (placed[next] != kUnplaced) continue;
+            if (object.type == kNode) std::transform(object.words.begin() + 2, object.words.end(), object.words.begin() + 2, moved);
+            placed[next] = ordered.Add(std::move(object));
+        }
+    }
+    ordered.root = moved(root);
+    return ordered;
 }
 
 std::vector<uint8_t> MapDocument::Write() const {

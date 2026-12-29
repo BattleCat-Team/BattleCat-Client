@@ -48,8 +48,8 @@ MapDocument Section() {
         {MapDocument::IntegerValue(104), Text(map, Uid(map, 3, 4), "Test your movement and reflexes.")}});
     const uint32_t tree = Node(map, {}, {{matrix, rows}, {uid, Uid(map, 0x1111, 0x2222)}});
     const uint32_t sign = Node(map, {}, {{uid, Uid(map, 0x1D1A6C8965FC94D3, 0x000D020C09D5D149)}, {inputs, lightsOff}, {matrix, rows}});
-    const uint32_t wall = Node(map, {}, {{uid, Uid(map, 0x1D1A6C8965FB2E73, 0x000BA6A8651E75A3)}});
-    const uint32_t fence = Node(map, {}, {{uid, Uid(map, 0x29E1002565FBD960, 0x0005DB16775621F6)}});
+    const uint32_t wall = Node(map, {}, {{uid, Uid(map, 0x1D1A6C8965FB2E73, 0x000BA6A8651E75A3)}, {matrix, rows}});
+    const uint32_t fence = Node(map, {}, {{uid, Uid(map, 0x29E1002565FBD960, 0x0005DB16775621F6)}, {matrix, rows}});
     const uint32_t panel = Node(map, {}, {{uid, Uid(map, 0x93D8B0CA6203DF11, 0x0005C74B61B4C33F)}, {inputs, panelInputs}, {matrix, rows}});
     map.root = Node(map, {tree, sign, wall, fence, panel});
     return map;
@@ -90,25 +90,42 @@ TEST(BrokenMapDocumentsAreRefused) {
     CHECK(!MapDocument::Read(longer, read));
 }
 
+TEST(ObjectsGoBehindThoseTheyReferTo) {
+    MapDocument map, read;
+    const uint32_t late = map.Add({MapDocument::kNode, false, {1, 0, 0}});
+    map.root = MapDocument::Reference(late);
+    map.objects[late].words[2] = Node(map, {MapDocument::IntegerValue(5)});
+    CHECK(!MapDocument::Read(map.Write(), read));
+    CHECK(MapDocument::Read(map.Ordered().Write(), read));
+    CHECK(read.Referenced(read.root) == 1 && read.Referenced(read.objects[1].words[2]) == 0 && read.objects[0].words[2] == MapDocument::IntegerValue(5));
+    CHECK(Same(Section(), Section().Ordered()));
+    map.root = MapDocument::TextValue(0);
+    CHECK(!MapDocument::Read(map.Ordered().Write(), read));
+}
+
 TEST(TheAbilityAreaIsReopened) {
     MapDocument before = Section(), after;
     CHECK(MapDocument::Read(ReopenAbilityArea(before.Write()), after));
+    // The map also stores the number of entities, so each stays in its place.
     const std::vector<uint32_t> root = after.objects[after.Referenced(after.root)].words;
-    // The wall and the fence are gone, the panel is new.
-    CHECK(root.size() == 6 && root[0] == 4 && root[1] == 0);
-    if (root.size() != 6) return;
-    const uint32_t tree = after.Referenced(root[2]), sign = after.Referenced(root[3]), course = after.Referenced(root[4]), panel = after.Referenced(root[5]);
-    CHECK(after.Find(tree, "matrix") != nullptr);
-    CHECK(after.Find(sign, "graphInput") == nullptr && after.Find(sign, "matrix") != nullptr && after.Find(sign, "uid") != nullptr);
+    const std::vector<uint32_t> rootBefore = before.objects[before.Referenced(before.root)].words;
+    CHECK(root.size() == 7 && root[0] == rootBefore[0] && root[1] == 0);
+    if (root.size() != 7) return;
+    const uint32_t tree = after.Referenced(root[2]), sign = after.Referenced(root[3]), panel = after.Referenced(root[4]),
+        fence = after.Referenced(root[5]), course = after.Referenced(root[6]);
+    const auto uid = [](MapDocument& map, uint32_t entity) { return map.objects[map.Referenced(*map.Find(entity, "uid"))].words; };
+    for (uint32_t i = 2; i < root.size(); ++i) CHECK(uid(after, after.Referenced(root[i])) == uid(before, before.Referenced(rootBefore[i])));
+    CHECK(after.Find(sign, "graphInput") == nullptr && after.Find(sign, "matrix") != nullptr);
 
     const auto title = [&](uint32_t entity) { return after.Referenced(*after.Find(after.Referenced(*after.Find(entity, "graphInput")), 102)); };
     CHECK(TextOf(after, title(course)) == "Assault Course");
     CHECK(TextOf(after, title(panel)) == "Abilities & Ultras");
-    const auto x = [&](uint32_t entity) {
-        const uint32_t row = after.objects[after.Referenced(*after.Find(entity, "matrix"))].words[2];
+    const auto place = [&](uint32_t entity, uint32_t axis) {
+        const uint32_t row = after.objects[after.Referenced(*after.Find(entity, "matrix"))].words[2 + axis];
         return std::bit_cast<float>(after.objects[after.Referenced(row)].words[3]);
     };
-    CHECK(x(course) == -744.9f && x(panel) < -751.f);
+    CHECK(place(course, 0) == -744.9f && place(panel, 0) < -751.f);
+    CHECK(place(fence, 0) == -744.9f && place(fence, 1) == -804.9f && place(tree, 1) == -744.9f && place(sign, 1) == -744.9f);
 }
 
 TEST(OtherMapSectionsStayAsTheyAre) {
