@@ -44,9 +44,11 @@
     <ClCompile Include="crc_test.cpp" />
     <ClCompile Include="frame_pacer_test.cpp" />
     <ClCompile Include="build_check_test.cpp" />
+    <ClCompile Include="lost_sounds_test.cpp" />
     <ClCompile Include="practice_area_test.cpp" />
     <ClCompile Include="..\..\client\battlecatv2\src\game\build_check.cpp" />
     <ClCompile Include="..\..\client\battlecatv2\src\game\map_document.cpp" />
+    <ClCompile Include="..\..\client\battlecatv2\src\game\lost_sounds.cpp" />
     <ClCompile Include="..\..\client\battlecatv2\src\game\practice_area.cpp" />
     <ClCompile Include="..\..\client\battlecatv2\src\crc\table.cpp" />
     <ClCompile Include="..\..\client\battlecatv2\src\crc\repatch.cpp" />

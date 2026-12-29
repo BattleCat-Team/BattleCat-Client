@@ -51,7 +51,8 @@ MapDocument Section() {
     const uint32_t wall = Node(map, {}, {{uid, Uid(map, 0x1D1A6C8965FB2E73, 0x000BA6A8651E75A3)}, {matrix, rows}});
     const uint32_t fence = Node(map, {}, {{uid, Uid(map, 0x29E1002565FBD960, 0x0005DB16775621F6)}, {matrix, rows}});
     const uint32_t panel = Node(map, {}, {{uid, Uid(map, 0x93D8B0CA6203DF11, 0x0005C74B61B4C33F)}, {inputs, panelInputs}, {matrix, rows}});
-    const uint32_t rabbid = Node(map, {}, {{uid, Uid(map, 0x29E1002565FBD960, 0x0005DB175CE0D0BC)}, {matrix, rows}});
+    const uint32_t rabbid = Node(map, {}, {{uid, Uid(map, 0x29E1002565FBD960, 0x0005DB175CE0D0BC)}, {matrix, rows},
+        {Key(map, "disablePlayerCollision"), MapDocument::IntegerValue(1)}});
     map.root = Node(map, {tree, sign, wall, fence, panel, rabbid});
     return map;
 }
@@ -104,6 +105,41 @@ TEST(ObjectsGoBehindThoseTheyReferTo) {
     CHECK(!MapDocument::Read(map.Ordered().Write(), read));
 }
 
+TEST(ASpareFenceBecomesTheMusicOfTheFarCryDisplay) {
+    MapDocument map = Section(), after;
+    const auto add = [&](uint32_t entity) {
+        std::vector<uint32_t>& words = map.objects[map.Referenced(map.root)].words;
+        words.insert(words.begin() + 2 + words[0]++, entity);
+    };
+    const uint32_t uid = Key(map, "uid"), matrix = Key(map, "matrix"), guid = Key(map, "guid"), event = Key(map, "event");
+    const uint32_t row = MapDocument::Reference(map.Add({5, false, {0, 0, 0, 0}})), rows = Node(map, {row, row, row, row});
+    const uint32_t other = MapDocument::Reference(map.Add({12, false, {1, 2, 3, 4}}));
+    const uint32_t spare = Uid(map, 0x29E1002565FBD960, 0x0005DB18F703BF1B);
+    add(Node(map, {}, {{uid, spare}, {matrix, rows}}));
+    const MapDocument alone = map;
+    add(Node(map, {}, {{uid, Uid(map, 0x13E5CF1163E69AC7, 0x0004C5168A91B988)}, {matrix, rows},
+        {Key(map, "emitter"), Node(map, {}, {{event, Node(map, {}, {{guid, other}})}})}}));
+
+    const auto height = [&](uint32_t entity) {
+        return std::bit_cast<float>(after.objects[after.Referenced(after.objects[after.Referenced(*after.Find(entity, "matrix"))].words[3])].words[3]);
+    };
+    const auto event_of = [&](uint32_t entity) {
+        const uint32_t node = after.Referenced(*after.Find(after.Referenced(*after.Find(entity, "emitter")), "event"));
+        return after.objects[after.Referenced(*after.Find(node, "guid"))];
+    };
+    CHECK(MapDocument::Read(ReopenAbilityArea(map.Ordered().Write()), after));
+    const std::vector<uint32_t> root = after.objects[after.Referenced(after.root)].words;
+    CHECK(root[0] == 8);
+    const uint32_t music = after.Referenced(root[8]), neighbour = after.Referenced(root[9]);
+    CHECK(after.objects[after.Referenced(*after.Find(music, "uid"))].words == map.objects[map.Referenced(spare)].words);
+    CHECK(height(music) == 25.945425f && height(neighbour) == 0.f);
+    CHECK(event_of(music).type == 12 && event_of(music).words == std::vector<uint32_t>({0xB9E97E20, 0x4D42554F, 0x077192AA, 0xC7958FDB}));
+    CHECK(event_of(neighbour).words == std::vector<uint32_t>({1, 2, 3, 4}));
+
+    CHECK(MapDocument::Read(ReopenAbilityArea(MapDocument(alone).Ordered().Write()), after));
+    CHECK(height(after.Referenced(after.objects[after.Referenced(after.root)].words[8])) == -60.f);
+}
+
 TEST(TheAbilityAreaIsReopened) {
     MapDocument before = Section(), after;
     CHECK(MapDocument::Read(ReopenAbilityArea(before.Write()), after));
@@ -127,7 +163,14 @@ TEST(TheAbilityAreaIsReopened) {
     };
     CHECK(place(course, 0) == -744.9f && place(panel, 0) < -751.f);
     CHECK(place(rabbid, 0) == -752.85f && place(rabbid, 1) == 25.13f && place(rabbid, 2) == 275.05f);
+    CHECK(after.Find(rabbid, "disablePlayerCollision") == nullptr);
     CHECK(place(fence, 0) == -744.9f && place(fence, 1) == -804.9f && place(tree, 1) == -744.9f && place(sign, 1) == -744.9f);
+}
+
+TEST(TheAbilityAreaHasItsFloor) {
+    CHECK(bc::Game::OnAbilityAreaFloor(-746.f, 25.56f, 241.5f) && bc::Game::OnAbilityAreaFloor(-747.5f, 25.04f, 265.2f));
+    CHECK(!bc::Game::OnAbilityAreaFloor(-746.f, 32.76f, 241.5f) && !bc::Game::OnAbilityAreaFloor(-746.f, 24.39f, 241.5f));
+    CHECK(!bc::Game::OnAbilityAreaFloor(-745.f, 25.14f, 285.f) && !bc::Game::OnAbilityAreaFloor(-722.f, 25.f, 241.f));
 }
 
 TEST(OtherMapSectionsStayAsTheyAre) {

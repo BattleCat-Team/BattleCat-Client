@@ -10,6 +10,9 @@ namespace bc::Game {
 // the section has nothing of that.
 std::vector<uint8_t> ReopenAbilityArea(std::span<const uint8_t> section);
 
-void InstallPracticeAreaPatch();
+// Whether a place lies on the floor of that area. Height is `y`.
+bool OnAbilityAreaFloor(float x, float y, float z);
+
+bool InstallPracticeAreaPatch();
 
 }

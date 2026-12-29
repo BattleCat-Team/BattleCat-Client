@@ -75,6 +75,8 @@
     <ClCompile Include="src\game\cert_bypass.cpp" />
     <ClCompile Include="src\game\collision_patch.cpp" />
     <ClCompile Include="src\game\map_document.cpp" />
+    <ClCompile Include="src\game\lost_sounds.cpp" />
+    <ClCompile Include="src\game\lost_sounds_patch.cpp" />
     <ClCompile Include="src\game\practice_area.cpp" />
     <ClCompile Include="src\game\practice_area_patch.cpp" />
     <ClCompile Include="src\game\netcode_patch.cpp" />
@@ -114,6 +116,7 @@
     <ClInclude Include="src\game\cert_bypass.h" />
     <ClInclude Include="src\game\collision_patch.h" />
     <ClInclude Include="src\game\map_document.h" />
+    <ClInclude Include="src\game\lost_sounds.h" />
     <ClInclude Include="src\game\practice_area.h" />
     <ClInclude Include="src\game\netcode_patch.h" />
     <ClInclude Include="src\game\input_patch.h" />

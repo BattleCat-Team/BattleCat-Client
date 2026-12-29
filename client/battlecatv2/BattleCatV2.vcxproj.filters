@@ -90,6 +90,12 @@
     <ClCompile Include="src\game\map_document.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
+    <ClCompile Include="src\game\lost_sounds.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\game\lost_sounds_patch.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
     <ClCompile Include="src\game\practice_area.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
@@ -192,6 +198,9 @@
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\map_document.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\lost_sounds.h">
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\practice_area.h">
