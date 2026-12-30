@@ -10,8 +10,11 @@
 #include "game/dx12_patch.h"
 #include "game/world_load_patch.h"
 #include "game/global_chat_patch.h"
+#include "game/input_device_patch.h"
 #include "game/input_patch.h"
 #include "game/netcode_patch.h"
+#include "game/lost_sounds.h"
+#include "game/practice_area.h"
 #include "game/server_env.h"
 #include "hook/hook.h"
 #include "hook/protected.h"
@@ -76,6 +79,12 @@ DWORD WINAPI Worker(LPVOID) {
             bc::Game::InstallDx12Patch();
             bc::Game::InstallWorldLoadPatch();
             bc::Game::InstallGlobalChatPatch();
+            bc::Game::InstallInputDevicePatch();
+            const bool practiceArea = bc::Game::InstallPracticeAreaPatch();
+            const bool lostSounds = bc::Game::LostSounds::InstallPatch();
+            if (practiceArea && lostSounds) {
+                bc::Log::Message(bc::Log::Level::Info, "Practice", "%s", BC_XOR("Practice zone fixes applied").c_str());
+            }
             if (config.collisionImprovements) {
                 bc::Game::InstallCollisionPatch();
             }

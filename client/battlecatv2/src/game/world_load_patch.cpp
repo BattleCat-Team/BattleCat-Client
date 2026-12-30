@@ -1,5 +1,6 @@
 #include "game/world_load_patch.h"
 #include "game/global_chat_patch.h"
+#include "game/input_device_patch.h"
 #include <Windows.h>
 #include <array>
 #include <atomic>
@@ -144,6 +145,7 @@ void __fastcall HookWorldLoadUpdate(uintptr_t ctx) {
     }
     g_origWorldLoadUpdate(ctx);
     UpdateGlobalChat(ctx);
+    UpdateInputDevice(ctx);
 }
 
 void __fastcall HookFrontendStop(uintptr_t manager) {
