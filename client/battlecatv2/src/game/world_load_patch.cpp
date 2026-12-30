@@ -49,6 +49,7 @@ constexpr Signature kFrontendStopSig{
     0x0f, 0xb6, 0x41, 0x30, 0x0c, 0x40, 0x88, 0x41, 0x30, 0x0f, 0xb6, 0x41
 };
 constexpr uint8_t kStreamingStartMask = 0x01;
+constexpr uint8_t kStreamingStopMask = 0x40;
 constexpr size_t kManagerContextOffset = 0x20;
 constexpr size_t kPendingRequestOffset = 0x968;
 constexpr int32_t kPendingFrontend = 2;
@@ -118,7 +119,47 @@ int32_t PendingLoadToDefer(uintptr_t ctx) {
     }
 }
 
+bool ClearOrphanedFrontendLoading(uintptr_t ctx) {
+    __try {
+        if (ctx == 0 || g_imageBase == 0) {
+            return false;
+        }
+        if (*reinterpret_cast<const int32_t*>(ctx + kStateOffset) != 0) {
+            return false;
+        }
+        const uintptr_t manager = *reinterpret_cast<const uintptr_t*>(ctx + kManagerOffset);
+        if (manager == 0) {
+            return false;
+        }
+        auto* const flags = reinterpret_cast<uint8_t*>(manager + kManagerFlagsOffset);
+        constexpr uint8_t kStuckMask = kStreamingStopMask | kStreamingLoadingMask | kStreamingCompleteMask;
+        if ((*flags & kStuckMask) != (kStreamingStopMask | kStreamingLoadingMask)) {
+            return false;
+        }
+        const uintptr_t streamer = *reinterpret_cast<const uintptr_t*>(ctx + kStreamerOffset);
+        if (streamer == 0 || *reinterpret_cast<const uint8_t*>(streamer + kStreamerLoadedOffset) == 0) {
+            return false;
+        }
+        const uintptr_t world = *reinterpret_cast<const uintptr_t*>(streamer + kStreamerWorldOffset);
+        if (world == 0) {
+            return false;
+        }
+        if (std::memcmp(reinterpret_cast<const void*>(world + kWorldMapOffset),
+                        reinterpret_cast<const void*>(g_imageBase + kFrontendMapRva), 16) == 0) {
+            return false;
+        }
+        *flags &= static_cast<uint8_t>(~kStreamingLoadingMask);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 void __fastcall HookWorldLoadUpdate(uintptr_t ctx) {
+    if (ClearOrphanedFrontendLoading(ctx)) {
+        Log::Message(Log::Level::Info, "WorldLoad", "%s",
+                     BC_XOR("Cleared orphaned level_frontend streaming flag on non-frontend world").c_str());
+    }
     const int32_t deferred = PendingLoadToDefer(ctx);
     if (deferred != 0) {
         if (g_deferStartTick == 0) {
@@ -146,15 +187,35 @@ void __fastcall HookWorldLoadUpdate(uintptr_t ctx) {
     UpdateGlobalChat(ctx);
 }
 
-void __fastcall HookFrontendStop(uintptr_t manager) {
-    auto* const flags = reinterpret_cast<uint8_t*>(manager + kManagerFlagsOffset);
-    const uintptr_t ctx = *reinterpret_cast<const uintptr_t*>(manager + kManagerContextOffset);
-    auto* const pendingRequest = reinterpret_cast<int32_t*>(ctx + kPendingRequestOffset);
-    if ((*flags & kStreamingStartMask) != 0 || *pendingRequest == kPendingFrontend) {
-        *flags &= static_cast<uint8_t>(~kStreamingStartMask);
+bool CancelPendingFrontendLoad(uintptr_t manager) {
+    __try {
+        if (manager == 0) {
+            return false;
+        }
+        auto* const flags = reinterpret_cast<uint8_t*>(manager + kManagerFlagsOffset);
+        const uintptr_t ctx = *reinterpret_cast<const uintptr_t*>(manager + kManagerContextOffset);
+        if (ctx == 0) {
+            return false;
+        }
+        auto* const pendingRequest = reinterpret_cast<int32_t*>(ctx + kPendingRequestOffset);
+        if ((*flags & kStreamingStartMask) == 0 && *pendingRequest != kPendingFrontend) {
+            return false;
+        }
+        // Manager::Update (0x1640e80) turns bit 0x01 into bit 0x08 + pendingRequest 2;
+        // cancelling pendingRequest 2 must also clear bit 0x08, otherwise Manager::Update
+        // spams SetLoading(true) forever on bc_frontend and hangs every subsequent load.
+        *flags &= static_cast<uint8_t>(~(kStreamingStartMask | kStreamingLoadingMask));
         if (*pendingRequest == kPendingFrontend) {
             *pendingRequest = 0;
         }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void __fastcall HookFrontendStop(uintptr_t manager) {
+    if (CancelPendingFrontendLoad(manager)) {
         Log::Message(Log::Level::Info, "WorldLoad", "%s",
                      BC_XOR("Cancelled a level_frontend load that had not begun").c_str());
     }
