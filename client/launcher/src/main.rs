@@ -11,6 +11,7 @@ mod launch;
 mod log;
 mod maps;
 mod play;
+mod quest_files;
 mod servers;
 mod sessions;
 mod settings;

@@ -13,7 +13,7 @@ use crate::launch::{self, Game};
 use crate::servers::Server;
 use crate::settings::{self, Settings};
 use crate::trust::Identity;
-use crate::{fonts, log, sessions};
+use crate::{fonts, log, quest_files, sessions};
 
 pub async fn measure_host_ping_ms(host: &str, port: u16) -> Option<u32> {
     let addr = tokio::time::timeout(Duration::from_secs(2), lookup_host((host, port)))
@@ -178,6 +178,13 @@ pub async fn prepare(settings: &Settings, featured: &[FeaturedServer], player: &
     match fonts::prepare(&installation.directory, &settings::directory().join("fonts")) {
         Ok(directory) => variables.push(("BATTLECAT_FONTS", directory.to_string_lossy().into_owned())),
         Err(error) => log::write(format!("Overlay fonts unavailable: {error:#}")),
+    }
+    if let Some(quests) = info.quest_files.filter(|quests| build.as_ref() == Some(&quests.build)) {
+        // Without them the game starts as usual and does not show the server's quests.
+        match quest_files::prepare(&backend, &quests, &settings::directory().join("quest-files")).await {
+            Ok(directory) => variables.push(("BATTLECAT_QUEST_FILES", directory.to_string_lossy().into_owned())),
+            Err(error) => log::write(format!("Quest files unavailable: {error:#}")),
+        }
     }
     if let Some(language) = &settings.install_language {
         variables.push(("BATTLECAT_INSTALL_LANGUAGE", language.clone()));

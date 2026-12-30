@@ -13,6 +13,7 @@
 #include "game/input_patch.h"
 #include "game/netcode_patch.h"
 #include "game/server_env.h"
+#include "game/text_overrides.h"
 #include "hook/hook.h"
 #include "hook/protected.h"
 #include "log/logger.h"
@@ -70,6 +71,7 @@ DWORD WINAPI Worker(LPVOID) {
                 bc::Log::Message(bc::Log::Level::Trace, "Connection", "%s", BC_XOR("own CA verification not implemented yet. Falling back to the insecure path").c_str());
             }
             bc::Hooking::BeginProtectedBatch();
+            bc::Game::InstallTextOverrides();  // First: the game reads its data early.
             bc::Game::InstallCertBypass();
             bc::Game::InstallNetcodePatch();
             bc::Game::InstallInputPatch();

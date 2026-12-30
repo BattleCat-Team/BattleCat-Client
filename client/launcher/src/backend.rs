@@ -113,6 +113,8 @@ pub struct Info {
     pub version: Option<String>,
     #[serde(default)]
     pub collision_improvements: bool,
+    #[serde(default)]
+    pub quest_files: Option<crate::quest_files::Info>,
     pub discord_url: Option<String>,
     pub github_url: Option<String>,
 }
@@ -376,6 +378,17 @@ impl Backend {
             _ => anyhow::bail!("Unknown social action."),
         };
         self.call(method, &format!("/revival/v1/social/{path}"), body, Some(token)).await
+    }
+
+    pub async fn quest_files(&self, limit: usize) -> anyhow::Result<Vec<u8>> {
+        let mut reply = self.client.get(format!("{}/revival/v1/quest-files", self.origin)).send().await.map_err(|error| self.unreachable(error))?;
+        ensure!(reply.status().is_success(), "The server refused the request ({}).", reply.status());
+        let mut bytes = Vec::new();
+        while let Some(chunk) = reply.chunk().await.map_err(|error| self.unreachable(error))? {
+            ensure!(bytes.len() + chunk.len() <= limit, "The server sent too much.");
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
     }
 
     async fn call<T: DeserializeOwned>(&self, method: Method, path: &str, body: Option<Value>, token: Option<&str>) -> anyhow::Result<T> {

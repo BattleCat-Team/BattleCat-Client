@@ -87,6 +87,9 @@
     <ClCompile Include="src\game\collision_patch.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
+    <ClCompile Include="src\game\text_overrides.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
     <ClCompile Include="src\game\dx12_patch.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
@@ -180,6 +183,9 @@
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\collision_patch.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\text_overrides.h">
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\dx12_patch.h">
