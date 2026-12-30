@@ -187,11 +187,18 @@ void Viewer::Take(size_t at, uint64_t came, Part part, uint64_t now, Bytes& out)
         if (own && part.hurt) soldier.health = state.health;
         int32_t last = soldier.passed.newest().value_or(part.seed);
         if (state.sequence <= last) {
+            if (!soldier.staleSince) soldier.staleSince = now;
+            if (!soldier.staleTold && now >= *soldier.staleSince + 500) {
+                soldier.staleTold = true;
+                stale_.push_back({soldier.entity, state.sequence, last});
+            }
             std::move(actions.begin(), actions.end(), std::back_inserter(soldier.ready));
             if (own && part.hurt) soldier.readyHealth = state.health;
             if ((!soldier.ready.empty() || soldier.readyHealth) && !soldier.readySince) soldier.readySince = now;
             continue;
         }
+        soldier.staleSince.reset();
+        soldier.staleTold = false;
         const int32_t base = Sub32(state.sequence, static_cast<int32_t>(state.delta));
         if (state.delta != 0 && !soldier.passed.Has(base)) state.Complete();
         if (!soldier.ready.empty() || soldier.readyHealth) {

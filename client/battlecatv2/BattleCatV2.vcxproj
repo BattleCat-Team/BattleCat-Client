@@ -75,6 +75,7 @@
     <ClCompile Include="src\game\cert_bypass.cpp" />
     <ClCompile Include="src\game\collision_patch.cpp" />
     <ClCompile Include="src\game\netcode_patch.cpp" />
+    <ClCompile Include="src\game\remote_movement_patch.cpp" />
     <ClCompile Include="src\game\frame_done.cpp" />
     <ClCompile Include="src\game\input_patch.cpp" />
     <ClCompile Include="src\game\dx12_patch.cpp" />
