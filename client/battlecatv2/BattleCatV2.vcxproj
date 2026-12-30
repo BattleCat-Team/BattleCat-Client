@@ -84,6 +84,7 @@
     <ClCompile Include="src\netcode\viewer.cpp" />
     <ClCompile Include="src\game\build_check.cpp" />
     <ClCompile Include="src\game\build_check_start.cpp" />
+    <ClCompile Include="src\game\placement_patch.cpp" />
     <ClCompile Include="src\game\server_env.cpp" />
     <ClCompile Include="src\diag\proof_flip.cpp" />
     <ClCompile Include="src\diag\crash_report.cpp" />
@@ -121,6 +122,7 @@
     <ClInclude Include="src\netcode\format.h" />
     <ClInclude Include="src\netcode\viewer.h" />
     <ClInclude Include="src\game\build_check.h" />
+    <ClInclude Include="src\game\placement_patch.h" />
     <ClInclude Include="src\game\server_env.h" />
     <ClInclude Include="src\diag\proof_flip.h" />
     <ClInclude Include="src\diag\crash_report.h" />
