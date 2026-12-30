@@ -75,6 +75,9 @@
     <ClCompile Include="src\game\cert_bypass.cpp" />
     <ClCompile Include="src\game\collision_patch.cpp" />
     <ClCompile Include="src\game\ally_health.cpp" />
+    <ClCompile Include="src\game\graph_editor.cpp" />
+    <ClCompile Include="src\game\input_device_icon.cpp" />
+    <ClCompile Include="src\game\input_device_patch.cpp" />
     <ClCompile Include="src\game\map_document.cpp" />
     <ClCompile Include="src\game\lost_sounds.cpp" />
     <ClCompile Include="src\game\lost_sounds_patch.cpp" />
@@ -117,6 +120,9 @@
     <ClInclude Include="src\game\cert_bypass.h" />
     <ClInclude Include="src\game\collision_patch.h" />
     <ClInclude Include="src\game\ally_health.h" />
+    <ClInclude Include="src\game\graph_editor.h" />
+    <ClInclude Include="src\game\input_device_icon.h" />
+    <ClInclude Include="src\game\input_device_patch.h" />
     <ClInclude Include="src\game\map_document.h" />
     <ClInclude Include="src\game\lost_sounds.h" />
     <ClInclude Include="src\game\practice_area.h" />

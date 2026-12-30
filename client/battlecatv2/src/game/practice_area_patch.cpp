@@ -1,5 +1,6 @@
 #include "game/practice_area.h"
 #include "game/ally_health.h"
+#include "game/input_device_icon.h"
 #include <array>
 #include <cstddef>
 #include <exception>
@@ -78,6 +79,7 @@ bool __fastcall HookReadDocument(uintptr_t document, const uint8_t* begin, const
         if (begin != nullptr && begin < end) {
             reopened = ReopenAbilityArea({begin, end});
             if (reopened.empty()) reopened = ShowAllyHealth({begin, end});
+            if (reopened.empty()) reopened = ShowInputDevices({begin, end});
         }
     } catch (const std::exception&) {
         reopened.clear();

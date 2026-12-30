@@ -49,6 +49,7 @@
     <ClCompile Include="practice_area_test.cpp" />
     <ClCompile Include="..\..\client\battlecatv2\src\game\build_check.cpp" />
     <ClCompile Include="..\..\client\battlecatv2\src\game\ally_health.cpp" />
+    <ClCompile Include="..\..\client\battlecatv2\src\game\graph_editor.cpp" />
     <ClCompile Include="..\..\client\battlecatv2\src\game\map_document.cpp" />
     <ClCompile Include="..\..\client\battlecatv2\src\game\lost_sounds.cpp" />
     <ClCompile Include="..\..\client\battlecatv2\src\game\practice_area.cpp" />
@@ -58,6 +59,7 @@
     <ClCompile Include="..\..\client\battlecatv2\src\crc\structural_finder.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="graph_document.h" />
     <ClInclude Include="..\common\test.h" />
   </ItemGroup>
   <ItemGroup>
