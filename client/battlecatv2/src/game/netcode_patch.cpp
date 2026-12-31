@@ -2,7 +2,6 @@
 #include <Windows.h>
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -564,12 +563,6 @@ int64_t __fastcall HookStreamImplOnReceive(int64_t a1, uint64_t* a2) {
             opened = len == 1;
             if (!opened && connection.viewer && connection.events != 0) {
                 connection.viewer->Datagram(std::span<const uint8_t>(data, len), now, decoded);
-                for (const auto& stale : connection.viewer->TakeStale()) {
-                    static std::atomic<uint32_t> lines{0};
-                    if (lines++ >= 50) break;
-                    Log::Message(Log::Level::Warn, "Movement", BC_XOR("Soldier %u: packets only bring old records: %d, have %d").c_str(),
-                        stale.entity, stale.sequence, stale.newest);
-                }
             }
         } else {
             connection.events = streamImpl;

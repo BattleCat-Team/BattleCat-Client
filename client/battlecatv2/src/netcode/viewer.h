@@ -28,10 +28,6 @@ public:
     std::optional<Bytes> Input(Message input, uint64_t now, bool& ordered);
     std::optional<Bytes> Answer(uint64_t now);
 
-    // A soldier of whom every record for half a second was older than what the game already has.
-    struct Stale { uint32_t entity; int32_t sequence; int32_t newest; };
-    std::vector<Stale> TakeStale() { return std::exchange(stale_, {}); }
-
 private:
     struct Soldier {
         uint32_t entity = 0;
@@ -48,8 +44,6 @@ private:
         std::optional<uint64_t> readySince;
         std::optional<std::pair<int64_t, State>> newest;
         std::vector<std::pair<uint64_t, Part>> waiting;
-        std::optional<uint64_t> staleSince;
-        bool staleTold = false;
     };
     struct Played { State state; std::vector<Action> actions; uint8_t last; };
 
@@ -70,7 +64,6 @@ private:
     std::map<uint32_t, int32_t> played_;
     std::vector<Soldier> soldiers_;
     std::vector<Group> early_;
-    std::vector<Stale> stale_;
     uint32_t ackEpoch_ = 0;
     uint32_t player_ = 0;
     uint32_t ackReset_ = 0;
