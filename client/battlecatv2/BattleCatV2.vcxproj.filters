@@ -93,6 +93,18 @@
     <ClCompile Include="src\game\frame_done.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
+    <ClCompile Include="src\game\graph_editor.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\game\large_match_ui.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\game\large_match_ui_patch.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
+    <ClCompile Include="src\game\map_document.cpp">
+      <Filter>src\game</Filter>
+    </ClCompile>
     <ClCompile Include="src\game\global_chat_patch.cpp">
       <Filter>src\game</Filter>
     </ClCompile>
@@ -192,6 +204,18 @@
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\frame_pacer.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\graph_editor.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\large_match_ui.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\large_match_ui_patch.h">
+      <Filter>src\game</Filter>
+    </ClInclude>
+    <ClInclude Include="src\game\map_document.h">
       <Filter>src\game</Filter>
     </ClInclude>
     <ClInclude Include="src\game\global_chat_patch.h">
