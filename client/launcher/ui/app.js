@@ -940,15 +940,41 @@ async function pollQueue(token) {
   }
 }
 
+/// Warns about a broken game install. Resolves to whether to start the game.
+async function filesAllowPlay() {
+  let report = null;
+  try { report = await invoke("check_files"); } catch {}
+  if (!report) return true;
+  const dialog = element("files-dialog");
+  element("files-summary").textContent = report.summary;
+  element("files-list").replaceChildren(...report.files.map((file) => {
+    const item = document.createElement("li");
+    item.textContent = file;
+    return item;
+  }));
+  return new Promise((resolve) => {
+    let anyway = false;
+    element("files-play").onclick = () => { anyway = true; dismiss(dialog); };
+    element("files-cancel").onclick = () => dismiss(dialog);
+    dialog.addEventListener("close", () => resolve(anyway), { once: true });
+    show(dialog);
+  });
+}
+
 ui.play.addEventListener("click", async () => {
   if (queued) {
     await leaveQueue();
     return;
   }
-  const token = ++queueToken;
   starting = true;
   updatePlay();
   say(ui.notice, "");
+  if (!(await filesAllowPlay())) {
+    starting = false;
+    updatePlay();
+    return;
+  }
+  const token = ++queueToken;
   try {
     await invoke("play");
   } catch (failure) {
@@ -983,6 +1009,11 @@ ui.playP2p.addEventListener("click", async () => {
   const server = selected();
   starting = true;
   updatePlay();
+  if (!(await filesAllowPlay())) {
+    starting = false;
+    updatePlay();
+    return;
+  }
   await leaveQueue(true);
   try {
     overview = await invoke("set_p2p_mode", { enabled: true });

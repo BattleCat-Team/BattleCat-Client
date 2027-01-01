@@ -29,6 +29,7 @@
     <None Include="Cargo.toml" />
     <None Include="Cargo.lock" />
     <None Include="build.rs" />
+    <None Include="game-files.txt" />
     <None Include="tauri.conf.json" />
     <None Include="capabilities\*.json" />
     <None Include="src\**\*.rs" />

@@ -16,6 +16,7 @@ use crate::servers::Server;
 use crate::settings::{self, Settings};
 use crate::trust::Identity;
 use crate::update::{self, Status};
+use crate::files;
 use crate::{discord, host, log, maps, sessions};
 
 struct App {
@@ -779,6 +780,11 @@ async fn queue_leave(app: State<'_, App>) -> Reply<()> {
 }
 
 #[tauri::command]
+fn check_files() -> Option<files::Report> {
+    files::check(&Installation::find().ok()?)
+}
+
+#[tauri::command]
 async fn play(handle: AppHandle, app: State<'_, App>) -> Reply<()> {
     if app.update.lock().unwrap().busy() {
         return Err(anyhow::anyhow!("Wait until the update has finished.").into());
@@ -882,7 +888,7 @@ pub fn run() {
             trust_again, open_external_url, set_player_name, set_multiple_instances, set_p2p_mode,
             set_input_fix, set_server_p2p, set_server_region, map_data, update_status, retry_update, open_logs, probe,
             sign_in, register, sign_in_discord, change_username, sign_out, change_password, social,
-            queue_join, queue_status, queue_leave, play
+            queue_join, queue_status, queue_leave, check_files, play
         ])
         .run(tauri::generate_context!());
     if let Err(error) = built {

@@ -13,7 +13,7 @@ use crate::launch::{self, Game};
 use crate::servers::Server;
 use crate::settings::{self, Settings};
 use crate::trust::Identity;
-use crate::{fonts, log, sessions};
+use crate::{files, fonts, log, sessions};
 
 pub async fn measure_host_ping_ms(host: &str, port: u16) -> Option<u32> {
     let addr = tokio::time::timeout(Duration::from_secs(2), lookup_host((host, port)))
@@ -206,6 +206,10 @@ pub fn headless(player: Option<String>) -> anyhow::Result<()> {
     let address = settings.selected_server(&featured).address;
     if settings.remember(&address, identity) {
         settings::save(&settings)?;
+    }
+    // Only logs: nobody is there to ask.
+    if let Ok(installation) = Installation::find() {
+        files::check(&installation);
     }
     let game = start.launch()?;
     if let Some(path) = std::env::var_os("BATTLECAT_DEBUG_PID_FILE") {

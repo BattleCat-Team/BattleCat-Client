@@ -475,3 +475,6 @@ dialog.closing::backdrop { animation: backdrop-out .16s ease-in forwards; }
 .social-list li + li { border-top: 1px solid var(--line); }
 .social-list .actions { flex-wrap: wrap; }
 .social-list button { padding: 4px 8px; }
+
+#files-list { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
+#files-list:empty { display: none; }

@@ -91,6 +91,22 @@
     <p id="social-notice" class="notice" role="status"></p>
   </dialog>
 
+  <dialog id="files-dialog">
+    <form method="dialog" class="dialog-head">
+      <h2>Game files are damaged</h2>
+      <button class="icon" aria-label="Close">&times;</button>
+    </form>
+    <div class="stack">
+      <p id="files-summary"></p>
+      <ul id="files-list" class="muted"></ul>
+      <p class="muted">The game may hang while loading or close. Get these files again from where you downloaded the game, or extract it again.</p>
+      <div class="actions">
+        <button type="button" id="files-play">Play anyway</button>
+        <button type="button" class="primary" id="files-cancel" autofocus>Cancel</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="add-dialog">
     <form method="dialog" class="dialog-head">
       <h2>Add server</h2>
