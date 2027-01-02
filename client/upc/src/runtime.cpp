@@ -46,7 +46,7 @@ void log_first_call(const char* function) {
     static std::mutex mutex;
     static std::set<std::string_view> called;
     std::lock_guard<std::mutex> lock(mutex);
-    if (called.insert(function).second) log(Level::Detail, "Platform", std::string("The game uses ") + function);
+    if (called.insert(function).second) log(Level::Info, "Platform", std::string("The game uses ") + function);
 }
 bool initialized() {
     std::lock_guard<std::mutex> lock(contexts_mutex);
