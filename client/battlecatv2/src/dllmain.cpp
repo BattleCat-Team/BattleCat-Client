@@ -9,6 +9,7 @@
 #include "game/collision_patch.h"
 #include "game/dx12_patch.h"
 #include "game/world_load_patch.h"
+#include "game/large_match_ui_patch.h"
 #include "game/global_chat_patch.h"
 #include "game/input_patch.h"
 #include "game/netcode_patch.h"
@@ -78,6 +79,7 @@ DWORD WINAPI Worker(LPVOID) {
             bc::Game::InstallDx12Patch();
             bc::Game::InstallWorldLoadPatch();
             bc::Game::InstallGlobalChatPatch();
+            bc::Game::InstallLargeMatchUiPatch();
             if (config.collisionImprovements) {
                 bc::Game::InstallCollisionPatch();
             }
